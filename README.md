@@ -1,43 +1,31 @@
-# Pomodoro
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Pomodoro Overlay icon: a tomato seen from above, ringed by a timer dial">
+</p>
 
-This is a work-in-progress, pardon our juice 🍅.
+# Pomodoro Overlay
 
-Adds a Pomodoro overlay tracking your current intention. 
-<img width="427" height="153" alt="image" src="https://github.com/user-attachments/assets/2384e732-36f9-4f2c-9700-01721f9fb20a" />
+A floating macOS timer that keeps your current task in view, and asks why when you quit early.
 
-Feature List:
-- 🍅
-- Top bar showing timer
-- Top bar with shortcuts for setting current task, focus length, break length, start/pause, stop alarm, reset focus, start break, toggle overlay, and quit.
-- persistent overlay that shows above all objects. includes: task title, length of time left, whether currently on a focus or a break.
-- easy to use buttons for: pause/play, set task title, set task length, reset, quit. buttons should be tasteful icons. and tastefully placed where possible. simpel texdt labels shouldnt be necessary.
-- Repeating alarm on session completion (using default macos alarm sound)
-- Persistent reminder to start a timer when timer is off
-- draggable overlay
-- ability to fine-tune what you want your pomodoros to look like. im not sure if i want this in its own dedicated page bc im not sure i love the idea of a dedicated UI page for this.
-- support for long brekas
--  18. Auto-start break option
- 19. Auto-start next focus option
- 20. Idle reminder interval setting
- 21. Skip break / skip focus actions
- 22. 24. Focus mode / Do Not Disturb integration
- 25. signed .app
+<img src="docs/overlay.png" width="300" alt="The overlay showing the task 'Write the launch post' with 24:53 left, a reset button, and a Pause button">
 
-Design principles
-- minimal, FOSS, built-in mac app. native and baremetal as possible.
-- modular and composable, such that it's highly extensible
-- settings hide any funny business
-- as native-as-posisble macos themes.  make as few design decisions as possible.
-- No required account, network, database, or backend
+**[Download for Mac](https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg)** · macOS 14+, Apple silicon and Intel · signed and notarized by Apple
 
-- No "Later" button: dismissing a nudge or ending a focus early asks *what are you doing and why?* (50+ characters). Every answer is journaled.
-- Journal (menu → Journal…, ⌘J): completed focus sessions and every time you stepped away, with a 7-day summary. Stored as JSON Lines at `~/Library/Application Support/Pomodoro Overlay/journal.jsonl`.
-- Calendar sync: completed focus sessions of 5+ minutes become events on any calendar macOS knows about (iCloud, Google via System Settings → Internet Accounts, Exchange). Set up on first run or in Settings.
-- First-run setup and a Settings window (⌘,).
+Open the disk image and drag Pomodoro Overlay into Applications. It's still early, so pardon our juice 🍅.
 
-## Install
+## What it does
 
-**[Download for Mac](https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg)** (macOS 14+, Apple silicon and Intel). Open it and drag Pomodoro Overlay into Applications. It's signed and notarized by Apple.
+- **Stays on top.** Your task and the time left float above everything, including full-screen apps. Drag it anywhere. Click the task or the time to change it.
+- **Holds you to it.** There's no "Later" button. Skipping a reminder or ending a focus early means writing down why, in at least 50 characters.
+- **Keeps a journal.** Every finished focus and every reason goes in the journal (⌘J), with a 7-day summary.
+- **Flows into breaks.** Breaks start on their own. The next focus waits for you, ringing until you're back.
+- **Fills in your calendar.** Focus sessions of 5 minutes or more can become events on any calendar your Mac knows about: iCloud, Google, or Exchange.
+- **Works on stream.** Turn on "Show in OBS" in Settings, then point an OBS text source at one of the files it lists.
+
+## Principles
+
+- Minimal, native, free, and open source.
+- As few settings and design decisions as possible.
+- No account, server, or tracking. The journal is a plain file on your Mac: `~/Library/Application Support/Pomodoro Overlay/journal.jsonl`.
 
 ## Build
 
@@ -46,11 +34,6 @@ Requires Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew inst
 ```sh
 make project   # regenerate the Xcode project after editing project.yml or adding files
 make run       # build, install to ~/Applications, and launch
-make dmg       # build an installer disk image in build/
 ```
 
-Builds always target `platform=macOS`, so they never boot an iOS simulator.
-
-## Releases
-
-Bump `MARKETING_VERSION` in `project.yml`, run `make project`, push to `main`, then run `mac-ship`. It builds `main`, signs with Developer ID, notarizes, and publishes the DMG as a GitHub release.
+Releases are built by Xcode Cloud. See [CHANGELOG.md](CHANGELOG.md) for what's new.

@@ -6,7 +6,6 @@ DERIVED := $(BUILD_DIR)/DerivedData
 BUNDLE := $(DERIVED)/Build/Products/$(CONFIG)/$(APP_NAME).app
 INSTALL_DIR := $(HOME)/Applications
 INSTALLED_BUNDLE := $(INSTALL_DIR)/$(APP_NAME).app
-VERSION = $(shell /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$(BUNDLE)/Contents/Info.plist")
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 # -destination pins the build to this Mac so xcodebuild never boots an iOS simulator.
@@ -16,7 +15,7 @@ XCODEBUILD := xcodebuild -project PomodoroOverlay.xcodeproj -scheme $(SCHEME) -c
 	-destination 'platform=macOS' -derivedDataPath $(DERIVED) \
 	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER=
 
-.PHONY: project build install run dmg clean
+.PHONY: project build install run clean
 
 project:
 	xcodegen generate
@@ -34,9 +33,6 @@ install: build
 
 run: install
 	open "$(INSTALLED_BUNDLE)"
-
-dmg: build
-	scripts/make-dmg.sh "$(BUNDLE)" "$(BUILD_DIR)/PomodoroOverlay-$(VERSION).dmg"
 
 clean:
 	rm -rf $(BUILD_DIR)
