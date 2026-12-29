@@ -9,6 +9,7 @@ enum PrefKey {
     static let calendarSyncEnabled = "calendarSyncEnabled"
     static let calendarID = "calendarSyncCalendarID"
     static let hasCompletedSetup = "hasCompletedSetup"
+    static let obsExportEnabled = "obsExportEnabled"
 }
 
 enum Prefs {

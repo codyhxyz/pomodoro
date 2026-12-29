@@ -56,6 +56,7 @@ struct SettingsView: View {
     @AppStorage(PrefKey.focusMinutes) private var focusMinutes = 25
     @AppStorage(PrefKey.breakMinutes) private var breakMinutes = 5
     @AppStorage(PrefKey.idleReminderMinutes) private var idleReminderMinutes = 5
+    @AppStorage(PrefKey.obsExportEnabled) private var obsExportEnabled = false
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
 
     var body: some View {
@@ -68,6 +69,17 @@ struct SettingsView: View {
 
             Section {
                 CalendarSettingsView()
+            }
+
+            Section {
+                Toggle("Show in OBS", isOn: $obsExportEnabled)
+                if obsExportEnabled {
+                    Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Show Files in Finder") { ObsExport.shared.revealInFinder() }
+                }
             }
 
             Section {

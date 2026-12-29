@@ -8,12 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		002AFEB03F5D3A0876C42894 /* Journal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88E9B2F670CFA42B1BFADBAB /* Journal.swift */; };
+		0FB45A3FCCBDAC2A3196A350 /* ObsExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F618AB57DA258E47565CEA38 /* ObsExport.swift */; };
 		2068B3F2D8B558423D5A4FE0 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC801A870CFD2AD6E673E63F /* SetupView.swift */; };
 		48B877F539910038491F8ABA /* CalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF63F003A19B4C8AF06C1198 /* CalendarSync.swift */; };
 		4B67A5ECF049151A432DB066 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F4F958F451A161CCD526157 /* Preferences.swift */; };
 		7D16A728B077D19D6642BABA /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3994856456D9FB26B2CF31A1 /* AppDelegate.swift */; };
 		8AAADECE93F151E2076875EA /* JustificationPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7ACDCD4C4871488EB27AC5 /* JustificationPrompt.swift */; };
 		952480A07B545950E62B0574 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A54DA9865EA5B923A57E93A /* SettingsView.swift */; };
+		B53645EC144ECE5993CCB88B /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = EB35AAB98A7C3B31DD50E19D /* AppIcon.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,12 +27,23 @@
 		DB896F7CFB4103C2CC192DFD /* PomodoroOverlay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PomodoroOverlay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DC801A870CFD2AD6E673E63F /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 		DF63F003A19B4C8AF06C1198 /* CalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSync.swift; sourceTree = "<group>"; };
+		EB35AAB98A7C3B31DD50E19D /* AppIcon.icon */ = {isa = PBXFileReference; path = AppIcon.icon; sourceTree = "<group>"; };
+		F618AB57DA258E47565CEA38 /* ObsExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObsExport.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		45B8E8E22620EA3BD600DCDD /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				EB35AAB98A7C3B31DD50E19D /* AppIcon.icon */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		8235EEB071052D4A91110238 = {
 			isa = PBXGroup;
 			children = (
+				45B8E8E22620EA3BD600DCDD /* Resources */,
 				D8BD7CEA00B909C3BBB28706 /* Sources */,
 				E06DDA2F4D22A3651E1FF429 /* Products */,
 			);
@@ -59,6 +72,7 @@
 				DF63F003A19B4C8AF06C1198 /* CalendarSync.swift */,
 				88E9B2F670CFA42B1BFADBAB /* Journal.swift */,
 				9F7ACDCD4C4871488EB27AC5 /* JustificationPrompt.swift */,
+				F618AB57DA258E47565CEA38 /* ObsExport.swift */,
 				8F4F958F451A161CCD526157 /* Preferences.swift */,
 				6A54DA9865EA5B923A57E93A /* SettingsView.swift */,
 				DC801A870CFD2AD6E673E63F /* SetupView.swift */,
@@ -74,6 +88,7 @@
 			buildConfigurationList = 675533E96667E316CA324562 /* Build configuration list for PBXNativeTarget "PomodoroOverlay" */;
 			buildPhases = (
 				586C92A281F6DBFB4C7C7863 /* Sources */,
+				983C31E6B77CB174F32B0416 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -120,6 +135,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		983C31E6B77CB174F32B0416 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B53645EC144ECE5993CCB88B /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		586C92A281F6DBFB4C7C7863 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -129,6 +155,7 @@
 				48B877F539910038491F8ABA /* CalendarSync.swift in Sources */,
 				002AFEB03F5D3A0876C42894 /* Journal.swift in Sources */,
 				8AAADECE93F151E2076875EA /* JustificationPrompt.swift in Sources */,
+				0FB45A3FCCBDAC2A3196A350 /* ObsExport.swift in Sources */,
 				4B67A5ECF049151A432DB066 /* Preferences.swift in Sources */,
 				952480A07B545950E62B0574 /* SettingsView.swift in Sources */,
 				2068B3F2D8B558423D5A4FE0 /* SetupView.swift in Sources */,
@@ -212,7 +239,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -292,7 +319,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
