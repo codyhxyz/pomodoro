@@ -37,7 +37,7 @@ Design principles
 
 ## Install
 
-Download the latest `.dmg` from [Releases](https://github.com/codyhxyz/pomodoro/releases), open it, and drag Pomodoro Overlay into Applications.
+**[Download for Mac](https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg)** (macOS 14+, Apple silicon and Intel). Open it and drag Pomodoro Overlay into Applications. It's signed and notarized by Apple.
 
 ## Build
 
@@ -51,6 +51,6 @@ make dmg       # build an installer disk image in build/
 
 Builds always target `platform=macOS`, so they never boot an iOS simulator.
 
-## Releases (Xcode Cloud)
+## Releases
 
-Create a workflow in Xcode (Integrate → Create Workflow) with an **Archive** action for macOS and **Developer ID** distribution; Xcode Cloud signs and notarizes it. `ci_scripts/ci_post_xcodebuild.sh` then wraps the notarized app in a DMG. If the workflow has a `GITHUB_TOKEN` secret and was started from a tag, it attaches the DMG to that GitHub release.
+Bump `MARKETING_VERSION` in `project.yml`, run `make project`, push to `main`, then run `mac-ship`. It builds `main`, signs with Developer ID, notarizes, and publishes the DMG as a GitHub release.
