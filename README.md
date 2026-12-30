@@ -4,6 +4,8 @@
 
 # Pomodoro Overlay
 
+**[pomodoro.codyh.xyz](https://pomodoro.codyh.xyz/)**
+
 A floating macOS timer that keeps your current task in view, and asks why when you quit early.
 
 <img src="docs/overlay.png" width="320" alt="The overlay showing the task 'Write the launch post' with 17:24 left, an End Focus button, and a Pause button">

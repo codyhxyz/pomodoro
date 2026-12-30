@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomodoro Overlay: a Mac timer that asks why you quit</title>
+<meta name="description" content="A free Mac focus timer that floats over every app with your task and the time left. Stop early and you have to write down why.">
+<link rel="canonical" href="https://pomodoro.codyh.xyz/">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta name="theme-color" content="#0d0605">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pomodoro.codyh.xyz/">
+<meta property="og:title" content="Go ahead, quit. Just say why.">
+<meta property="og:description" content="A free Mac focus timer that floats over every app, and asks why when you stop early.">
+<meta property="og:image" content="https://pomodoro.codyh.xyz/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pomodoro Overlay","operatingSystem":"macOS 14 or later","applicationCategory":"ProductivityApplication","url":"https://pomodoro.codyh.xyz/","downloadUrl":"https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  :root { --tomato: #ff5a3c; --deep: #e23f24; --bg: #0d0605; --text: #fbeeea; --muted: rgba(255,232,226,.66); --card: rgba(27,18,16,.93); --line: rgba(255,255,255,.09); }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--text); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(ellipse at 15% 15%, rgba(255,80,50,.15), transparent 55%), radial-gradient(ellipse at 85% 80%, rgba(210,45,25,.12), transparent 50%); }
+  a { color: var(--tomato); text-decoration: none; }
+  a:hover { color: var(--text); }
+  :focus-visible { outline: 2px solid var(--tomato); outline-offset: 3px; border-radius: 6px; }
+
+  /* Tomato slices: frosted glass you can squash */
+  .slice { position: fixed; z-index: 1; width: var(--d); height: var(--d); border-radius: 50%; cursor: crosshair; opacity: var(--o); transition: opacity .3s; will-change: transform; }
+  .slice svg { width: 100%; height: 100%; display: block; transform: rotate(var(--r)); }
+  .seed { position: fixed; z-index: 200; pointer-events: none; border-radius: 60% 40% 55% 45%; background: var(--tomato); animation: fly .8s cubic-bezier(.25,.46,.45,.94) forwards; }
+  @keyframes fly { to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--t)) scale(.3); } }
+
+  nav { position: absolute; z-index: 20; top: 22px; left: 28px; }
+  nav img { width: 44px; height: 44px; display: block; }
+  section, footer { position: relative; z-index: 10; pointer-events: none; }
+  section > *, footer > * { pointer-events: auto; }
+  h1, h2 { font-weight: 850; letter-spacing: -.035em; line-height: 1.05; text-wrap: balance; }
+
+  .hero { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; gap: 72px; padding: 96px 56px 72px; }
+  .copy { max-width: 500px; }
+  .label { font-size: 12.5px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; color: var(--tomato); margin-bottom: 18px; }
+  h1 { font-size: clamp(44px, 6vw, 74px); margin-bottom: 22px; }
+  .copy p.sub { font-size: 19px; color: var(--muted); margin-bottom: 32px; }
+  .cta { display: inline-block; padding: 15px 34px; border-radius: 10px; background: var(--deep); color: #fff; font-weight: 700; transition: background .2s, transform .2s; }
+  .cta:hover { background: #c93319; color: #fff; transform: scale(1.03); }
+  .fine { margin-top: 14px; font-size: 14px; color: var(--muted); }
+
+  /* The working demo */
+  .demo { width: 400px; flex-shrink: 0; transform: rotate(-7deg); transition: transform .5s cubic-bezier(.25,.46,.45,.94); }
+  .demo:hover, .demo:focus-within, .demo.asking { transform: none; }
+  .overlay { background: rgba(20,20,20,.94); border: 1px solid var(--line); border-radius: 24px; padding: 19px 22px; box-shadow: 0 24px 80px rgba(0,0,0,.6); }
+  .task { font-size: 16px; font-weight: 500; color: rgba(255,255,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { display: flex; align-items: center; gap: 12px; }
+  .time { font-size: 43px; line-height: 1.25; font-weight: 500; color: #fff; font-variant-numeric: tabular-nums; margin-right: auto; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .pill { background: rgba(255,255,255,.15); color: #fff; font-size: 15px; font-weight: 600; padding: 6px 16px; border-radius: 9px; }
+  .pill:hover { background: rgba(255,255,255,.24); }
+  .stop { width: 34px; height: 34px; background: none; display: grid; place-items: center; }
+  .stop i { width: 14px; height: 14px; border-radius: 2px; background: rgba(255,255,255,.65); }
+  .stop:hover i { background: var(--tomato); }
+  .hint { font-size: 14px; color: var(--muted); text-align: center; margin-top: 16px; }
+  .prompt { margin-top: 14px; background: #fff; color: #222; border-radius: 16px; padding: 20px; box-shadow: 0 24px 80px rgba(0,0,0,.6); animation: up .3s ease-out; }
+  @keyframes up { from { opacity: 0; transform: translateY(12px); } }
+  .prompt h2 { font-size: 20px; letter-spacing: -.01em; font-weight: 700; }
+  .prompt small { color: #6b6b6b; font-size: 13px; }
+  .prompt textarea { display: block; width: 100%; height: 82px; margin: 12px 0; padding: 9px 11px; font: 16px/1.4 inherit; font-family: inherit; color: #222; background: #fff; border: 1px solid #ccc; border-radius: 9px; resize: none; }
+  .prompt .bar { gap: 10px; font-size: 14px; }
+  .prompt .count { margin-left: auto; color: #6b6b6b; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .prompt button { background: #e9e9e9; border-radius: 8px; padding: 6px 12px; font-weight: 600; }
+  .prompt button.end { background: var(--deep); color: #fff; }
+  .prompt button:disabled { background: #f1f1f1; color: #999; cursor: default; }
+
+  .oss { max-width: 640px; margin: 0 auto; padding: 90px 28px; text-align: center; }
+  .oss h2 { font-size: 27px; margin-bottom: 10px; }
+  .oss p, .why p, details p { color: var(--muted); }
+
+  .why { display: flex; align-items: center; justify-content: center; gap: 72px; padding: 90px 56px; }
+  .why > div:first-child { max-width: 420px; }
+  .why h2 { font-size: clamp(34px, 4.4vw, 46px); margin-bottom: 18px; }
+  .why p + p { margin-top: 14px; }
+  .journal { width: 440px; max-width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px 26px; box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+  .journal h3 { font-size: 15px; }
+  .stats { display: flex; gap: 28px; padding: 6px 0 16px; border-bottom: 1px solid var(--line); }
+  .stats b { display: block; font-size: 25px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .stats span, .journal time { font-size: 13px; color: var(--muted); }
+  .journal ul { list-style: none; }
+  .journal li { padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.45; }
+  .journal li:last-child { border: 0; padding-bottom: 0; }
+  .journal li div { display: flex; gap: 9px; align-items: baseline; font-weight: 600; }
+  .journal li div::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #4cc26a; flex-shrink: 0; }
+  .journal li.quit div::before { background: var(--tomato); }
+  .journal li time { margin-left: auto; font-weight: 400; }
+  .journal li p { padding-left: 18px; overflow-wrap: anywhere; }
+  .journal li.new { animation: up .5s ease-out; }
+
+  .faq { max-width: 700px; margin: 0 auto; padding: 80px 28px; }
+  .faq h2 { font-size: 34px; margin-bottom: 20px; }
+  details { border-top: 1px solid var(--line); padding: 16px 0; }
+  summary { cursor: pointer; font-weight: 650; }
+  details p { padding-top: 10px; }
+
+  .last { text-align: center; padding: 80px 28px 130px; }
+  .last h2 { font-size: clamp(34px, 5vw, 52px); margin-bottom: 28px; }
+  footer { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 24px 40px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  footer a { color: var(--muted); }
+  footer span { margin-left: auto; }
+
+  @media (max-width: 920px) {
+    .hero, .why { flex-direction: column; gap: 48px; padding-left: 24px; padding-right: 24px; }
+    .hero { padding-top: 110px; text-align: center; }
+    .demo { width: 100%; max-width: 380px; transform: rotate(-3deg); }
+    .slice.near { display: none; }
+    .label { font-size: 11.5px; letter-spacing: .1em; }
+    .overlay, .prompt { text-align: left; }
+    footer { padding: 24px; } footer span { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="slice" viewBox="-100 -100 200 200">
+    <circle r="98" fill="#d8341b"/><circle r="88" fill="#a92512"/>
+    <g fill="#e5482c"><g id="w"><path d="M0-14 L31-69 A76 76 0 0 0 -31-69Z" stroke="#e5482c" stroke-width="8" stroke-linejoin="round"/><g fill="#ffb27a"><ellipse cx="-13" cy="-58" rx="3.4" ry="6"/><ellipse cx="12" cy="-55" rx="3.4" ry="6"/><ellipse cx="0" cy="-42" rx="3" ry="5.4"/></g></g>
+    <use href="#w" transform="rotate(60)"/><use href="#w" transform="rotate(120)"/><use href="#w" transform="rotate(180)"/><use href="#w" transform="rotate(240)"/><use href="#w" transform="rotate(300)"/></g>
+  </symbol>
+</defs></svg>
+<div aria-hidden="true">
+  <div class="slice" data-speed=".2" style="--d:620px;--o:.17;--r:12deg;top:-210px;left:-240px"><svg><use href="#slice"/></svg></div>
+  <div class="slice" data-speed=".3" style="--d:460px;--o:.13;--r:40deg;top:64vh;left:34%"><svg><use href="#slice"/></svg></div>
+  <div class="slice" data-speed=".5" style="--d:330px;--o:.3;--r:-18deg;top:68vh;left:-120px"><svg><use href="#slice"/></svg></div>
+  <div class="slice near" data-speed="1.3" style="--d:390px;--o:.85;--r:25deg;top:-170px;right:-110px"><svg><use href="#slice"/></svg></div>
+  <div class="slice near" data-speed="1.6" style="--d:170px;--o:.7;--r:5deg;top:82vh;right:5%"><svg><use href="#slice"/></svg></div>
+</div>
+
+<nav><a href="/" aria-label="Pomodoro Overlay"><img src="/icon.png" alt=""></a></nav>
+
+<main>
+<section class="hero">
+  <div class="copy">
+    <div class="label">You'll only like this if you quit a lot</div>
+    <h1>Go ahead, quit. Just say why.</h1>
+    <p class="sub">Pomodoro Overlay is a small Mac timer that floats over every app with the one thing you're working on. Stop early and it wants a reason, in writing.</p>
+    <a class="cta" href="https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg">Download for Mac</a>
+    <p class="fine">Free. macOS 14 or later, notarized by Apple.</p>
+  </div>
+  <div class="demo" id="demo">
+    <div class="overlay">
+      <div class="task">Read this website</div>
+      <div class="bar">
+        <div class="time" id="time" role="timer">17:24</div>
+        <button class="stop" id="stop" aria-label="End focus" title="End focus"><i></i></button>
+        <button class="pill" id="toggle">Pause</button>
+      </div>
+    </div>
+    <p class="hint" id="hint">It works. Try to quit with the square.</p>
+    <form class="prompt" id="prompt" hidden>
+      <h2 id="q">Why are you stopping early?</h2>
+      <small id="into"></small>
+      <textarea id="reason" aria-labelledby="q" placeholder="Your reason goes in the journal"></textarea>
+      <div class="bar">
+        <button type="button" id="keep">Keep Focusing</button>
+        <span class="count" id="count"></span>
+        <button class="end" id="end" disabled>End Focus</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="why" id="journal">
+  <div>
+    <h2>All your excuses in one place</h2>
+    <p>Fifty characters is just long enough that "tired" won't cut it. Every reason goes in a journal next to the focuses you finished.</p>
+    <p>Read back a week of them and you'll see what keeps pulling you away. It's usually the inbox.</p>
+  </div>
+  <div class="journal">
+    <h3>Last 7 days</h3>
+    <div class="stats"><div><b>9</b><span>finished</span></div><div><b id="focused">4h 8m</b><span>focused</span></div><div><b id="away">2</b><span>stepped away</span></div></div>
+    <ul id="log">
+      <li><div>Write the launch post<time>1:40 PM</time></div></li>
+      <li class="quit"><div>Write the launch post<time>10:20 AM</time></div><p>Got pulled into a call about the release and lost my train of thought</p></li>
+      <li class="quit"><div>Outline the talk<time>Yesterday</time></div><p>Opened my inbox to check one thing and answered six emails instead</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="oss">
+  <h2>Free Open Source Software</h2>
+  <p>No account, no tracking, no server. The journal is a plain file on your Mac. <a href="https://github.com/codyhxyz/pomodoro">Read the code or add to it here.</a></p>
+</section>
+
+<section class="faq">
+  <h2>Reasonable questions</h2>
+  <details open><summary>How does it work?</summary><p>Name one task and press Start. The overlay stays on top of everything, including full-screen apps, and you can drag it wherever it's out of the way. When the focus ends, a break starts by itself. When the break ends, an alarm rings until you're back, for up to two minutes.</p></details>
+  <details><summary>Can I really not just close it?</summary><p>You can. Pause it, hide it or quit the app whenever you like. Quitting halfway through a focus is noted in your journal. Only ending a focus early asks for the 50 characters, and "Keep Focusing" is always one click away.</p></details>
+  <details><summary>What happens when I'm not running a timer?</summary><p>After five minutes it asks what you're working on. Skip it and it asks again later. Write down why not and it leaves you alone for a full focus. You can change the wait or turn it off in Settings.</p></details>
+  <details><summary>Does it work with my calendar?</summary><p>If you want it to. Finished focuses of five minutes or more can be added to any calendar already on your Mac, including iCloud, Google and Exchange.</p></details>
+  <details><summary>Can I show the timer on my stream?</summary><p>Yes. Turn on "Show in OBS", choose a folder, and point an OBS text source at one of the files it keeps up to date. There's no plugin.</p></details>
+  <details><summary>What does it do with my data?</summary><p>It keeps it on your Mac. The app makes no network connections of its own. The <a href="https://github.com/codyhxyz/pomodoro/blob/main/PRIVACY.md">privacy policy</a> has the details.</p></details>
+</section>
+
+<section class="last">
+  <h2>So, what are you working on?</h2>
+  <a class="cta" href="https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg">Download for Mac, free</a>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/codyhxyz/pomodoro/blob/main/PRIVACY.md">Privacy</a>
+  <a href="https://github.com/codyhxyz/pomodoro/blob/main/SUPPORT.md">Support</a>
+  <a href="https://github.com/codyhxyz/pomodoro">GitHub</a>
+  <span>built by <a href="https://codyh.xyz">cody h</a></span>
+</footer>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const FULL = 25 * 60, MIN = 50;
+  let left = 17 * 60 + 24, running = true, started = true, away = 2, focused = 248;
+
+  function draw() {
+    $('time').textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
+    $('toggle').textContent = running ? 'Pause' : 'Start';
+    $('stop').style.visibility = started ? 'visible' : 'hidden';
+  }
+  function reset(hint) { left = FULL; running = started = false; $('hint').textContent = hint; }
+  setInterval(() => {
+    if (!running) return;
+    if (--left <= 0) reset('You read this for the whole focus. Respect.');
+    draw();
+  }, 1000);
+  $('toggle').onclick = () => { if (!$('prompt').hidden) return; running = !running; started = true; draw(); };
+
+  let wasRunning;
+  function count() {
+    const n = Math.max(0, MIN - $('reason').value.trim().replace(/\s+/g, ' ').length);
+    $('count').textContent = n ? n + ' more characters' : '';
+    $('end').disabled = n > 0;
+  }
+  function closePrompt() { $('prompt').hidden = true; $('hint').hidden = false; $('demo').classList.remove('asking'); }
+  $('stop').onclick = () => {
+    if (!$('prompt').hidden) return;
+    wasRunning = running; running = false;
+    $('into').textContent = Math.floor((FULL - left) / 60) + ' min into “Read this website”';
+    $('reason').value = ''; count();
+    $('prompt').hidden = false; $('hint').hidden = true; $('demo').classList.add('asking');
+    $('reason').focus(); draw();
+  };
+  const keep = () => { closePrompt(); running = wasRunning; $('hint').textContent = 'Good call.'; draw(); $('stop').focus(); };
+  $('keep').onclick = keep;
+  $('prompt').onkeydown = e => { if (e.key === 'Escape') keep(); };
+  $('reason').oninput = count;
+  $('prompt').onsubmit = e => {
+    e.preventDefault();
+    const li = document.createElement('li'), row = document.createElement('div'), when = document.createElement('time'), why = document.createElement('p');
+    li.className = 'quit new'; row.textContent = 'Read this website'; when.textContent = 'Just now'; why.textContent = $('reason').value.trim();
+    row.append(when); li.append(row, why); $('log').prepend(li);
+    focused += Math.floor((FULL - left) / 60);
+    $('focused').textContent = Math.floor(focused / 60) + 'h ' + focused % 60 + 'm'; $('away').textContent = ++away;
+    closePrompt(); reset('Fair enough. It’s in the journal below.'); draw();
+    $('journal').scrollIntoView({ block: 'center' });
+  };
+  draw();
+
+  // Slices drift at their own speeds, and squash when clicked.
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const slices = [...document.querySelectorAll('.slice')];
+  if (!still) addEventListener('scroll', () => requestAnimationFrame(() => slices.forEach(s => s.style.transform = `translateY(${-scrollY * s.dataset.speed}px)`)), { passive: true });
+  slices.forEach(s => s.onclick = e => {
+    if (!still) for (let i = 0; i < 18; i++) {
+      const seed = document.createElement('div'), size = 8 + Math.random() * 26, a = Math.random() * 6.28, d = 120 + Math.random() * 320;
+      seed.className = 'seed';
+      seed.style.cssText = `width:${size}px;height:${size * 1.4}px;left:${e.clientX}px;top:${e.clientY}px;background:${i % 3 ? '#ff5a3c' : '#ffb27a'};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d}px;--t:${Math.random() * 720 - 360}deg`;
+      seed.onanimationend = () => seed.remove();
+      document.body.append(seed);
+    }
+    s.style.opacity = 0; s.style.pointerEvents = 'none';
+    setTimeout(() => { s.style.opacity = ''; s.style.pointerEvents = ''; }, 8000);
+  });
+</script>
+</body>
+</html>
