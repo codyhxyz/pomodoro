@@ -44,8 +44,8 @@ struct SetupView: View {
             VStack(spacing: 12) {
                 Text("🍅").font(.system(size: 72))
                 Text("Pomodoro Overlay").font(.system(size: 26, weight: .bold))
-                Text("Keeps your task and the time left on top of everything. Asks why when you stop early, and saves your answers in a journal on this Mac.")
-                Text("When no timer is running, it asks what you’re working on. You can turn that off in Settings.")
+                Text("Keeps your task in view. Asks why when you stop early, and saves the answers in a journal on this Mac.")
+                Text("When no timer is running, it asks what you’re working on.")
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)

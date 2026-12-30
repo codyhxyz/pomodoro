@@ -11,6 +11,7 @@ enum PrefKey {
     static let calendarID = "calendarSyncCalendarID"
     static let hasCompletedSetup = "hasCompletedSetup"
     static let obsExportEnabled = "obsExportEnabled"
+    static let obsFolderBookmark = "obsFolderBookmark"
 }
 
 enum Prefs {
@@ -22,6 +23,9 @@ enum Prefs {
 
     /// On unless it has been turned off in Settings.
     static var idleReminderEnabled: Bool { defaults.object(forKey: PrefKey.idleReminderEnabled) as? Bool ?? true }
+
+    /// How long a written reason keeps the idle reminder away: a full focus, and never less than skipping would.
+    static var quietMinutes: Int { max(focusMinutes, idleReminderMinutes) }
 
     static func set(_ value: Int, for key: String) {
         defaults.set(max(1, value), forKey: key)

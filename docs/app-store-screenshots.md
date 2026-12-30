@@ -16,7 +16,6 @@ Plan only: capture these once the UI is settled.
 | 2 | The "Why are you stopping early?" prompt | **Quit on a focus? Write down why.** | Leave the reason half typed, so the "more characters" count shows and "End Focus" is disabled. |
 | 3 | The Journal window | **Every finished focus, every reason** | Two days with finished focuses, an early stop and a declined reminder. The 7-day totals must match the entries. |
 | 4 | Calendar's day view with 🍅 events, and the app's calendar setting | **Add finished focuses to your calendar** | Use a calendar made for this, with no real events or account names. |
-| 5 | A stream preview with the live timer, and the "Show in OBS" setting | **Your live timer in OBS, no plugin** | Use a real OBS text source reading status.txt. Leave out the OBS logo. |
 
 If only three are made, use 1, 2 and 3.
 

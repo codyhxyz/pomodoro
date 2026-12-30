@@ -63,7 +63,7 @@ struct SettingsView: View {
     @State private var launchAtLoginProblem: String?
 
     private static let privacyURL = URL(string: "https://github.com/codyhxyz/pomodoro/blob/main/PRIVACY.md")!
-    private static let supportURL = URL(string: "https://github.com/codyhxyz/pomodoro/issues")!
+    private static let supportURL = URL(string: "https://github.com/codyhxyz/pomodoro/blob/main/SUPPORT.md")!
 
     var body: some View {
         Form {
@@ -84,7 +84,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Show in OBS", isOn: $obsExportEnabled)
+                Toggle("Show in OBS", isOn: Binding(get: { obsExportEnabled }, set: { $0 ? obs.enable() : obs.disable() }))
                 if obsExportEnabled {
                     Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt.")
                         .font(.callout)
@@ -93,7 +93,10 @@ struct SettingsView: View {
                     if let problem = obs.problem {
                         Text(problem).foregroundStyle(.red)
                     }
-                    Button("Show Files in Finder") { ObsExport.shared.revealInFinder() }
+                    HStack {
+                        Button("Show Files in Finder") { obs.revealInFinder() }
+                        Button("Change Folder…") { obs.chooseFolder() }
+                    }
                 }
             }
 

@@ -44,7 +44,17 @@ enum JustificationPrompt {
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+
+        // The reminder can appear while you're typing somewhere else. Don't let those keys answer it.
+        var strayKeys: Any?
+        if case .idleReminder = context {
+            let shownAt = ProcessInfo.processInfo.systemUptime
+            strayKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                event.timestamp - shownAt < 1 && !event.modifierFlags.contains(.command) ? nil : event
+            }
+        }
         NSApp.runModal(for: window)
+        if let strayKeys { NSEvent.removeMonitor(strayKeys) }
         window.orderOut(nil)
         return outcome
     }
@@ -106,7 +116,7 @@ private struct JustificationView: View {
             .onSubmit(startFocus)
 
         HStack {
-            Button("Not now…") { isExplaining = true }
+            Button("Write Down Why…") { isExplaining = true }
                 .buttonStyle(.link)
             Spacer()
             skipButton
@@ -177,7 +187,7 @@ private struct JustificationView: View {
 
     private var reasonSubtitle: String? {
         switch context {
-        case .idleReminder: return "Write it down and you won’t be asked again for \(Prefs.focusMinutes) min."
+        case .idleReminder: return "Write it down and you won’t be asked again for \(Prefs.quietMinutes) min."
         case let .endingFocusEarly(task, minutes): return "\(minutes) min into “\(task)”"
         }
     }

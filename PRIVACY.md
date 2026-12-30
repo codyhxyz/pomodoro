@@ -8,15 +8,15 @@ Pomodoro Overlay doesn't collect your data. It has no account, analytics, ads or
 
 - **Journal.** For each finished focus, focus ended early, or reminder you skipped or declined: the date and time, the task name, the length of any focus, and any reason you wrote.
 - **Settings.** Your current task, timer lengths, reminder interval, overlay position, and which calendar you chose.
-- **OBS text files.** Only if you turn on "Show in OBS": your current task, the time left and the timer's status, in a Pomodoro Overlay folder inside your Movies folder. The app blanks these files when you turn the setting off or quit.
+- **OBS text files.** Only if you turn on "Show in OBS": your current task, the time left and the timer's status, in a Pomodoro Overlay folder inside the folder you choose. That's the only folder outside its own the app can use. The app blanks these files when you turn the setting off or quit.
 
-These files aren't encrypted by the app, and they're included in any backups you make of your Mac.
+The app keeps all of this until you delete it. These files aren't encrypted by the app, and they're included in any backups you make of your Mac.
 
 ## Calendar access
 
 Calendar access is optional. The app asks for it only after you click "Apple Calendar" or "Google Calendar".
 
-With access, the app lists your calendars so you can pick one. It then adds an event for each finished focus of 5 minutes or more, with the task name, a start and end time covering the minutes you focused, and a short note saying the app created it. It doesn't read, change or delete your existing events.
+With access, the app lists your calendars so you can pick one. It then adds an event for each finished focus of 5 minutes or more, with the task name, a start and end time (as long as you focused, ending when you finished), and a short note saying the app created it. It doesn't read, change or delete your existing events.
 
 macOS gives apps full calendar access or write-only access. The app asks for full access because write-only access wouldn't let it show you a list of calendars.
 
@@ -31,7 +31,8 @@ If you add the OBS text files to a stream or recording, your viewers can see you
 ## Deleting your data
 
 - **Journal:** open the journal, click "Show in Finder", quit the app, then delete the file.
-- **OBS text files:** delete the Pomodoro Overlay folder in your Movies folder.
+- **OBS text files:** delete the Pomodoro Overlay folder in the folder you chose.
+- **Settings:** quit the app, then delete the folder `~/Library/Containers/xyz.codyh.PomodoroOverlay`. This deletes the journal too.
 - **Calendar events:** delete them in your calendar app.
 
 Deleting the app may leave its files on your Mac.
@@ -42,4 +43,4 @@ If you get the app from the App Store, Apple handles the download under its own 
 
 ## Changes and questions
 
-Changes to this policy are published on this page, and its history is public. Questions are welcome as a [GitHub issue](https://github.com/codyhxyz/pomodoro/issues). Issues are public, so please leave out anything private.
+Changes to this policy are published on this page, and its history is public. For questions, see [Support](SUPPORT.md).

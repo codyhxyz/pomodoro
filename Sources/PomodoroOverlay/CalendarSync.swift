@@ -32,8 +32,12 @@ final class CalendarSync: ObservableObject {
     /// Set while the user is off adding a Google account in System Settings.
     private var wantsGoogle = false
 
-    /// Why the last finished focus didn't reach the calendar, shown in the menu and Settings.
-    @Published private(set) var problem: String?
+    /// The chosen calendar can't be used.
+    @Published private var selectionProblem: String?
+    /// The last finished focus couldn't be saved.
+    @Published private var saveProblem: String?
+    /// Why focuses aren't reaching the calendar, shown in the menu and Settings.
+    var problem: String? { selectionProblem ?? saveProblem }
 
     private init() {
         refresh()
@@ -44,6 +48,7 @@ final class CalendarSync: ObservableObject {
 
     func refresh() {
         hasAccess = Self.isAuthorized(EKEventStore.authorizationStatus(for: .event))
+        checkSelection()
         guard hasAccess else {
             options = []
             return
@@ -91,10 +96,25 @@ final class CalendarSync: ObservableObject {
     private func select(_ id: String) {
         defaults.set(id, forKey: PrefKey.calendarID)
         defaults.set(true, forKey: PrefKey.calendarSyncEnabled)
-        problem = nil
+        selectionChanged()
     }
 
-    func clearProblem() { problem = nil }
+    /// Call after choosing a calendar, or turning sync on or off.
+    func selectionChanged() {
+        wantsGoogle = false
+        saveProblem = nil
+        checkSelection()
+    }
+
+    private func checkSelection() {
+        if !defaults.bool(forKey: PrefKey.calendarSyncEnabled) || selectedCalendar() != nil {
+            selectionProblem = nil
+        } else {
+            selectionProblem = hasAccess
+                ? "The calendar you chose is missing, so focuses aren’t being added. Choose another."
+                : "Calendar access is off, so focuses aren’t being added."
+        }
+    }
 
     private static func isGoogle(_ source: EKSource) -> Bool {
         let title = source.title.lowercased()
@@ -105,12 +125,7 @@ final class CalendarSync: ObservableObject {
     func saveFocusSession(task: String, start: Date, end: Date) {
         guard defaults.bool(forKey: PrefKey.calendarSyncEnabled) else { return }
         guard end.timeIntervalSince(start) >= TimeInterval(Self.minimumSyncedMinutes * 60) else { return }
-        guard let calendar = selectedCalendar() else {
-            problem = hasAccess
-                ? "The calendar you chose is missing, so your last focus wasn’t added. Choose another."
-                : "Calendar access is off, so your last focus wasn’t added."
-            return
-        }
+        guard let calendar = selectedCalendar() else { return checkSelection() }
 
         let event = EKEvent(eventStore: store)
         event.title = "🍅 \(task)"
@@ -120,9 +135,9 @@ final class CalendarSync: ObservableObject {
         event.notes = "Focus session logged by Pomodoro Overlay."
         do {
             try store.save(event, span: .thisEvent, commit: true)
-            problem = nil
+            saveProblem = nil
         } catch {
-            problem = "Your last focus wasn’t added to the calendar: \(error.localizedDescription)"
+            saveProblem = "Your last focus wasn’t added to the calendar: \(error.localizedDescription)"
         }
     }
 
@@ -197,7 +212,6 @@ struct CalendarSettingsView: View {
                     }
                 }
                 .disabled(!enabled)
-                .onChange(of: calendarID) { sync.clearProblem() }
                 if !sync.hasGoogle {
                     Button("Use Google Calendar…", action: sync.connectGoogle)
                         .buttonStyle(.link)
@@ -205,6 +219,8 @@ struct CalendarSettingsView: View {
                 }
             }
         }
+        .onChange(of: calendarID) { sync.selectionChanged() }
+        .onChange(of: enabled) { sync.selectionChanged() }
         .onAppear { sync.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             sync.refresh()

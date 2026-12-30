@@ -11,7 +11,7 @@
 - **Copy, paste and undo work** in every text field, and VoiceOver can edit the task and time.
 - **Problems are shown, not hidden**, when the journal, calendar or OBS files can't be saved.
 - **Runs in the macOS App Sandbox.** Your journal and settings move to the app's private container the first time you open this version.
-- **Using OBS? Pick your files again.** They're now in `Movies/Pomodoro Overlay`.
+- **Using OBS? Set it up again.** Choose a folder for the files in Settings, then pick them again in OBS.
 
 ## 0.3.0
 

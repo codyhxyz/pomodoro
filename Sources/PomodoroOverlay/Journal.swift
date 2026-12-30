@@ -6,19 +6,21 @@ struct JournalEntry: Codable, Identifiable {
         case skippedReminder
         case endedFocusEarly
         case completedFocus
+        case quitDuringFocus
 
         var symbol: String {
             switch self {
             case .skippedReminder: return "hand.raised.fill"
             case .endedFocusEarly: return "stop.circle.fill"
             case .completedFocus: return "checkmark.circle.fill"
+            case .quitDuringFocus: return "power.circle.fill"
             }
         }
 
         var tint: Color {
             switch self {
             case .skippedReminder: return .orange
-            case .endedFocusEarly: return .red
+            case .endedFocusEarly, .quitDuringFocus: return .red
             case .completedFocus: return .green
             }
         }
@@ -43,8 +45,8 @@ final class Journal: ObservableObject {
         return base.appendingPathComponent("Pomodoro Overlay/journal.jsonl")
     }()
 
-    /// Why the saved journal couldn't be read, shown in the Journal window.
-    @Published private(set) var loadProblem: String?
+    /// Why the journal couldn't be read or saved, shown in the menu and the Journal window.
+    @Published private(set) var problem: String?
 
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -68,11 +70,7 @@ final class Journal: ObservableObject {
         do {
             try save(entry)
         } catch {
-            let alert = NSAlert()
-            alert.messageText = "This entry wasn’t saved to your journal"
-            alert.informativeText = error.localizedDescription
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            problem = "“\(entry.task)” wasn’t saved to your journal: \(error.localizedDescription)"
         }
     }
 
@@ -103,11 +101,10 @@ final class Journal: ObservableObject {
             entries = try Data(contentsOf: fileURL).split(separator: 0x0A).compactMap {
                 try? decoder.decode(JournalEntry.self, from: $0)
             }
-            loadProblem = nil
         } catch CocoaError.fileReadNoSuchFile {
             entries = []
         } catch {
-            loadProblem = "Couldn’t read your journal: \(error.localizedDescription)"
+            problem = "Couldn’t read your journal: \(error.localizedDescription)"
         }
     }
 }
@@ -128,7 +125,7 @@ struct JournalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let problem = journal.loadProblem {
+            if let problem = journal.problem {
                 Text(problem).foregroundStyle(.red).padding(10)
             }
             if journal.entries.isEmpty {
@@ -138,6 +135,9 @@ struct JournalView: View {
             } else {
                 List {
                     summary
+                    if shown.isEmpty {
+                        Text("No reasons yet").foregroundStyle(.secondary)
+                    }
                     ForEach(days, id: \.day) { day in
                         Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
                             ForEach(day.entries) { JournalRow(entry: $0) }
@@ -170,7 +170,8 @@ struct JournalView: View {
         let recent = journal.entries.filter { $0.date >= weekAgo }
         let completed = recent.filter { $0.kind == .completedFocus }
         let minutes = recent.reduce(0) { $0 + ($1.minutes ?? 0) }
-        let interruptions = recent.count - completed.count
+        // A skipped reminder says nothing about why, so it isn't counted.
+        let interruptions = recent.filter { $0.note != nil || $0.kind == .quitDuringFocus }.count
         return VStack(alignment: .leading, spacing: 6) {
             Text("Last 7 days").font(.headline)
             HStack(spacing: 24) {
@@ -208,6 +209,9 @@ private struct JournalRow: View {
                     Text(entry.date.formatted(date: .omitted, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if entry.kind == .quitDuringFocus {
+                    Text("Quit the app").font(.callout).foregroundStyle(.secondary)
                 }
                 if let note = entry.note {
                     Text(note)

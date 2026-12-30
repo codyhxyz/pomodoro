@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 private enum SessionMode: String {
     case focus = "Focus"
@@ -12,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var toggleOverlayMenuItem: NSMenuItem!
     private var stopAlarmMenuItem: NSMenuItem!
     private var endSessionMenuItem: NSMenuItem!
-    private var calendarProblemMenuItem: NSMenuItem!
+    private var problemMenuItem: NSMenuItem!
     private var panel: NSPanel!
     private var overlayView: OverlayView!
     private var tickTimer: Timer?
@@ -29,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let windows = WindowPresenter()
     private var idleReminderMinutes = Prefs.idleReminderMinutes
     private var idleReminderEnabled = Prefs.idleReminderEnabled
+    /// No idle reminders before this system uptime, because you wrote down why.
+    private var quietUntil: TimeInterval = 0
+    private var problemObserver: AnyCancellable?
     private var obsExportWasEnabled = ObsExport.shared.isEnabled
 
     private var currentTask: String {
@@ -70,6 +74,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
+        // Sent just before the change, so look once it has landed.
+        problemObserver = Publishers.Merge3(
+            Journal.shared.objectWillChange, CalendarSync.shared.objectWillChange, ObsExport.shared.$problem.map { _ in }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.updateUI() }
 
         if !defaults.bool(forKey: PrefKey.hasCompletedSetup) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
@@ -112,11 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        overlayView.finishEditing()
         if isFocusInProgress {
             clock.pause()
-            Journal.shared.append(JournalEntry(
-                kind: .endedFocusEarly, task: taskName, note: "Quit the app.", minutes: clock.elapsedMinutes
-            ))
+            Journal.shared.append(JournalEntry(kind: .quitDuringFocus, task: taskName, minutes: clock.elapsedMinutes))
         }
         if ObsExport.shared.isEnabled { ObsExport.shared.clear() }
     }
@@ -164,8 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusMenu = NSMenu()
         stopAlarmMenuItem = addMenuItem(title: "Stop Alarm", action: #selector(stopAlarmFromUser), keyEquivalent: "s")
         stopAlarmMenuItem.isHidden = true
-        calendarProblemMenuItem = addMenuItem(title: "⚠️ Calendar Problem…", action: #selector(showSettings), keyEquivalent: "")
-        calendarProblemMenuItem.isHidden = true
+        problemMenuItem = addMenuItem(title: "", action: #selector(showProblem), keyEquivalent: "")
+        problemMenuItem.isHidden = true
         addMenuItem(title: "Set Task…", action: #selector(setCurrentTask), keyEquivalent: "t")
         statusMenu.addItem(NSMenuItem.separator())
         addMenuItem(title: "Start / Pause", action: #selector(toggleStartPause), keyEquivalent: "p")
@@ -208,12 +217,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         overlayView.onStopAlarm = { [weak self] in self?.stopAlarmFromUser() }
         overlayView.onQuit = { [weak self] in self?.quit() }
 
-        panel = OverlayPanel(
+        let panel = OverlayPanel(
             contentRect: overlayView.bounds,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        // Only your own drags are remembered, never a move macOS makes when displays change.
+        panel.onDragged = { [weak self] origin in
+            self?.defaults.set(NSStringFromPoint(origin), forKey: Self.overlayOriginKey)
+        }
+        self.panel = panel
         panel.contentView = overlayView
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -226,15 +240,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel.becomesKeyOnlyIfNeeded = true
         // It's always dark, so its text selection and controls should be too.
         panel.appearance = NSAppearance(named: .darkAqua)
-        panel.isMovableByWindowBackground = true
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
 
         positionOverlay()
         panel.orderFrontRegardless()
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(overlayMoved), name: NSWindow.didMoveNotification, object: panel
-        )
     }
 
     private static let overlayOriginKey = "overlayOrigin"
@@ -264,12 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func screensChanged() {
         positionOverlay()
-    }
-
-    /// Remembers only your own drags, so a move macOS makes when displays change isn't saved over them.
-    @objc private func overlayMoved() {
-        guard NSEvent.pressedMouseButtons != 0 || NSApp.currentEvent?.type == .leftMouseUp else { return }
-        defaults.set(NSStringFromPoint(panel.frame.origin), forKey: Self.overlayOriginKey)
     }
 
     private func targetScreen() -> NSScreen? {
@@ -339,13 +343,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         idleReminderTimer = nil
     }
 
-    /// Starts the wait for the next idle reminder: the usual one, or longer after a written reason.
-    private func resetIdleReminderCountdown(minutes: Int? = nil) {
+    /// Starts the wait for the next idle reminder: the usual one, or whatever quiet a written reason has left.
+    private func resetIdleReminderCountdown() {
         pauseIdleReminderCountdown()
         guard idleReminderEnabled, defaults.bool(forKey: PrefKey.hasCompletedSetup),
               isOverlayVisible, !isRunning, !isAlarmRinging else { return }
 
-        let wait = TimeInterval((minutes ?? idleReminderMinutes) * 60)
+        let wait = max(TimeInterval(idleReminderMinutes * 60), quietUntil - ProcessInfo.processInfo.systemUptime)
         idleReminderTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             self?.showIdleReminderIfNeeded()
         }
@@ -370,7 +374,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if mode == .shortBreak { skipBreak() } else { startCurrentTimer() }
         case let .explained(note):
             Journal.shared.append(JournalEntry(kind: .skippedReminder, task: taskName, note: note))
-            resetIdleReminderCountdown(minutes: Prefs.focusMinutes)
+            quietUntil = ProcessInfo.processInfo.systemUptime + TimeInterval(Prefs.quietMinutes * 60)
+            resetIdleReminderCountdown()
         case .skipped:
             Journal.shared.append(JournalEntry(kind: .skippedReminder, task: taskName))
             resetIdleReminderCountdown()
@@ -380,12 +385,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Returns true if it's fine to throw away the current focus session.
     /// Abandoning a started focus requires an explanation, which is journaled.
     private func confirmEndingFocusEarly() -> Bool {
+        guard !isPromptVisible else { return false }
         guard isFocusInProgress else { return true }
 
         // Hold the clock, so the focus can't finish behind the question.
+        let wasRunning = isRunning
+        overlayView.finishEditing()
         clock.pause()
         stopTicker()
-        overlayView.finishEditing()
+        pauseIdleReminderCountdown()
         updateUI()
 
         isPromptVisible = true
@@ -393,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         isPromptVisible = false
 
         guard case let .explained(note) = outcome else {
-            startCurrentTimer()
+            if wasRunning { startClock() } else { resetIdleReminderCountdown() }
             return false
         }
         Journal.shared.append(JournalEntry(
@@ -410,7 +418,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Focus → break flows straight on with a single chime. Break → focus waits for you,
     /// ringing until you press Start, so a focus never runs while you're away.
     private func finishSession() {
-        overlayView.discardTimeEdit()
         if mode == .focus {
             Journal.shared.append(JournalEntry(kind: .completedFocus, task: taskName, minutes: clock.elapsedMinutes))
             // Paused time isn't focus, so the event covers only the minutes that were.
@@ -427,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Puts a fresh session on the overlay, waiting to be started.
     private func ready(_ newMode: SessionMode) {
+        overlayView.discardTimeEdit()
         mode = newMode
         clock = SessionClock(minutes: fullMinutes)
         stopTicker()
@@ -455,7 +463,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         stopAlarmMenuItem.isHidden = !isAlarmRinging
         endSessionMenuItem.title = mode == .focus ? "End Focus" : "Restart Break"
         endSessionMenuItem.isHidden = !clock.hasStarted
-        calendarProblemMenuItem.isHidden = CalendarSync.shared.problem == nil
+        let problem = Journal.shared.problem != nil ? "Journal" : CalendarSync.shared.problem != nil ? "Calendar"
+            : ObsExport.shared.isEnabled && ObsExport.shared.problem != nil ? "OBS" : nil
+        problemMenuItem.title = "⚠️ \(problem ?? "") Problem…"
+        problemMenuItem.isHidden = problem == nil
         // Reminders stop while the overlay is hidden, so say so.
         toggleOverlayMenuItem.title = !isOverlayVisible ? "Show Overlay"
             : idleReminderEnabled ? "Hide Overlay and Pause Reminders" : "Hide Overlay"
@@ -508,6 +519,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func toggleStartPause() {
+        // Start works with the task you've just typed.
+        overlayView.finishEditing()
         if isAlarmRinging { stopAlarm() }
 
         if isRunning {
@@ -537,6 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func skipBreak() {
         ready(.focus)
+        overlayView.finishEditing()
         startCurrentTimer()
     }
 
@@ -572,6 +586,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.show("journal", title: "Journal") { JournalView() }
     }
 
+    @objc private func showProblem() {
+        if Journal.shared.problem != nil { showJournal() } else { showSettings() }
+    }
+
     @objc private func showSettings() {
         windows.show("settings", title: "Settings") { SettingsView() }
     }
@@ -594,6 +612,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 }
 
 final class OverlayPanel: NSPanel {
+    /// Where you dropped it.
+    var onDragged: ((NSPoint) -> Void)?
+    private var press: (mouse: NSPoint, origin: NSPoint)?
+    private var isDragging = false
+
+    func beginPress() {
+        press = (NSEvent.mouseLocation, frame.origin)
+        isDragging = false
+    }
+
+    func continuePress() {
+        guard let press else { return }
+        let dx = NSEvent.mouseLocation.x - press.mouse.x, dy = NSEvent.mouseLocation.y - press.mouse.y
+        // A little wobble is still a click.
+        if hypot(dx, dy) > 3 { isDragging = true }
+        if isDragging { setFrameOrigin(NSPoint(x: press.origin.x + dx, y: press.origin.y + dy)) }
+    }
+
+    /// True if the press was a click rather than a drag.
+    func endPress() -> Bool {
+        guard press != nil else { return false }
+        press = nil
+        if isDragging { onDragged?(frame.origin) }
+        return !isDragging
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
@@ -604,7 +648,12 @@ final class OverlayPanel: NSPanel {
     }
 }
 
-final class PillButton: NSButton {
+/// Works on the first click, without the overlay taking the keyboard first.
+class OverlayButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class PillButton: OverlayButton {
     private static let titleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
 
     override var title: String {
@@ -619,6 +668,12 @@ final class PillButton: NSButton {
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         setup()
+    }
+
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        size.width += 16
+        return size
     }
 
     private func setup() {
@@ -647,29 +702,15 @@ final class PillButton: NSButton {
 final class DraggableLabel: NSTextField {
     var onClick: (() -> Void)?
 
-    /// The press we haven't yet decided is a click or a drag.
-    private var pendingMouseDown: NSEvent?
-
-    override func mouseDown(with event: NSEvent) {
-        pendingMouseDown = event
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let down = pendingMouseDown else { return }
-        let dx = event.locationInWindow.x - down.locationInWindow.x
-        let dy = event.locationInWindow.y - down.locationInWindow.y
-        guard hypot(dx, dy) > 3 else { return }
-        pendingMouseDown = nil
-        window?.performDrag(with: down)
-    }
-
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { (window as? OverlayPanel)?.beginPress() }
+    override func mouseDragged(with event: NSEvent) { (window as? OverlayPanel)?.continuePress() }
     override func mouseUp(with event: NSEvent) {
-        guard pendingMouseDown != nil else { return }
-        pendingMouseDown = nil
-        onClick?()
+        if (window as? OverlayPanel)?.endPress() == true { onClick?() }
     }
 
     // To VoiceOver, a label you can click is a button.
+    override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { onClick == nil ? super.accessibilityRole() : .button }
     override func accessibilityLabel() -> String? { onClick == nil ? super.accessibilityLabel() : stringValue }
     override func accessibilityPerformPress() -> Bool {
@@ -700,7 +741,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     private let stopButton = PillButton(title: "Stop Alarm", target: nil, action: nil)
     private static let endFocusImage = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "End focus")!
     private static let restartBreakImage = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Restart break")!
-    private let resetButton = NSButton(
+    private let resetButton = OverlayButton(
         image: endFocusImage, target: nil, action: nil
     )
 
@@ -719,7 +760,10 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         setup()
     }
 
-    override var mouseDownCanMoveWindow: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { (window as? OverlayPanel)?.beginPress() }
+    override func mouseDragged(with event: NSEvent) { (window as? OverlayPanel)?.continuePress() }
+    override func mouseUp(with event: NSEvent) { _ = (window as? OverlayPanel)?.endPress() }
 
     private func setup() {
         wantsLayer = true
@@ -744,8 +788,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             attributes: [.foregroundColor: NSColor.white.withAlphaComponent(0.6), .font: taskLabel.font!]
         )
         configureEditField(minutesField, like: timerLabel)
-        taskField.setAccessibilityLabel("Task")
-        minutesField.setAccessibilityLabel("Minutes")
+        taskField.cell?.setAccessibilityLabel("Task")
+        minutesField.cell?.setAccessibilityLabel("Minutes")
         minutesField.widthAnchor.constraint(equalToConstant: 96).isActive = true
 
         modeLabel.font = .systemFont(ofSize: 12, weight: .medium)
@@ -841,9 +885,12 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     private func timeClicked() {
         finishEditing()
         guard let minutes = currentMinutes?() else { return }
-        beginEditing(timerLabel, minutesField, text: String(minutes)) { [weak self] text in
+        let original = String(minutes)
+        beginEditing(timerLabel, minutesField, text: original) { [weak self] text in
             // "30" and "30:00" both mean 30 minutes.
             let typed = text.collapsed.split(separator: ":", omittingEmptySubsequences: false)[0]
+            // Left alone, it mustn't put back the seconds that passed meanwhile.
+            guard typed != original else { return }
             guard let minutes = Int(typed), minutes > 0 else { return NSSound.beep() }
             self?.onSetMinutes?(minutes)
         }
@@ -882,11 +929,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         if save { edit.commit(edit.field.stringValue) }
     }
 
-    @objc private func toggle() {
-        // Start works with the task you've just typed.
-        finishEditing()
-        onToggle?()
-    }
+    @objc private func toggle() { onToggle?() }
     @objc private func skipBreak() { onSkipBreak?() }
     @objc private func reset() { onReset?() }
     @objc private func stopAlarm() { onStopAlarm?() }
