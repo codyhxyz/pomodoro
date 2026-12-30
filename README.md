@@ -19,13 +19,13 @@ Open the disk image and drag Pomodoro Overlay into Applications. It's still earl
 - **Keeps a journal.** Every finished focus and every reason goes in the journal (⌘J), with a 7-day summary.
 - **Flows into breaks.** Breaks start on their own. The next focus waits for you, ringing until you're back.
 - **Fills in your calendar.** Focus sessions of 5 minutes or more can become events on any calendar your Mac knows about: iCloud, Google, or Exchange.
-- **Works on stream.** Turn on "Show in OBS" in Settings, then point an OBS text source at one of the files it lists.
+- **Works on stream.** Turn on "Show in OBS" in Settings, then point an OBS text source at one of the files it lists. macOS may ask you to let OBS access data from other apps.
 
 ## Principles
 
 - Minimal, native, free, and open source.
 - As few settings and design decisions as possible.
-- No account, server, or tracking. The journal is a plain file on your Mac: `~/Library/Application Support/Pomodoro Overlay/journal.jsonl`.
+- No account, server, or tracking. The journal is a plain file on your Mac: `~/Library/Containers/xyz.codyh.PomodoroOverlay/Data/Library/Application Support/Pomodoro Overlay/journal.jsonl`.
 
 ## Build
 

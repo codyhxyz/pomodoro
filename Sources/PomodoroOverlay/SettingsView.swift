@@ -74,7 +74,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Show in OBS", isOn: $obsExportEnabled)
                 if obsExportEnabled {
-                    Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt.")
+                    Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt. If macOS says OBS wants to access data from other apps, click Allow.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

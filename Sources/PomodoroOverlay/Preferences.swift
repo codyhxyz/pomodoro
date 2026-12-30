@@ -27,16 +27,4 @@ enum Prefs {
         let saved = defaults.integer(forKey: key)
         return saved > 0 ? saved : fallback
     }
-
-    /// Carries settings over from the pre-Xcode-project bundle identifier.
-    static func migrateLegacyDefaults() {
-        guard defaults.object(forKey: "didMigrateLegacyDefaults") == nil else { return }
-        defaults.set(true, forKey: "didMigrateLegacyDefaults")
-        guard let legacy = UserDefaults(suiteName: "local.pomodoro.overlay") else { return }
-        for key in [PrefKey.currentTask, PrefKey.focusMinutes, PrefKey.breakMinutes] {
-            if defaults.object(forKey: key) == nil, let value = legacy.object(forKey: key) {
-                defaults.set(value, forKey: key)
-            }
-        }
-    }
 }

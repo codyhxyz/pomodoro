@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Runs in the macOS App Sandbox.** Your journal and settings move to the app's private container the first time you open this version.
+- **Using OBS? Pick your files again.** They moved too: in Settings, click Show Files in Finder, then choose them again in OBS. macOS may ask you to let OBS access data from other apps.
+
 ## 0.3.0
 
 - **An app icon.** A tomato from above, ringed by a 25-minute dial.
