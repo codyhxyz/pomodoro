@@ -2,7 +2,7 @@
 
 **Pomodoro Overlay for Mac**
 
-Found a bug, or have a question or an idea? [Open an issue on GitHub](https://github.com/codyhxyz/pomodoro/issues). Issues are public, so please leave out anything private.
+Found a bug, or have a question or an idea? Email [pomodoro-support@codyh.xyz](mailto:pomodoro-support@codyh.xyz), or [open an issue on GitHub](https://github.com/codyhxyz/pomodoro/issues). Issues are public, so please leave out anything private.
 
 It helps to say which version you have, which version of macOS, and what you were doing.
 
