@@ -1,6 +1,6 @@
 # Mac App Store screenshots plan
 
-Plan only: capture these once the UI is settled.
+The images in use are in `app-store/`: shots 1 to 3, drawn from the real app views. Shot 4 is still a plan.
 
 ## Format
 

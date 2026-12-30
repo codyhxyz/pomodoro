@@ -6,7 +6,7 @@
 
 A floating macOS timer that keeps your current task in view, and asks why when you quit early.
 
-<img src="docs/overlay.png" width="300" alt="The overlay showing the task 'Write the launch post' with 24:53 left, a reset button, and a Pause button">
+<img src="docs/overlay.png" width="320" alt="The overlay showing the task 'Write the launch post' with 17:24 left, an End Focus button, and a Pause button">
 
 **[Download for Mac](https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg)** · macOS 14+, Apple silicon and Intel · signed and notarized by Apple
 
