@@ -357,7 +357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showIdleReminderIfNeeded() {
-        guard !isPromptVisible else { return }
+        // Something else is waiting for an answer, such as a prompt or the OBS folder picker.
+        guard NSApp.modalWindow == nil else { return resetIdleReminderCountdown() }
         // Keep a task you were halfway through typing.
         overlayView.finishEditing()
 
@@ -711,8 +712,8 @@ final class DraggableLabel: NSTextField {
 
     // To VoiceOver, a label you can click is a button.
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { onClick == nil ? super.accessibilityRole() : .button }
-    override func accessibilityLabel() -> String? { onClick == nil ? super.accessibilityLabel() : stringValue }
+    override func accessibilityRole() -> NSAccessibility.Role? { onClick == nil ? .staticText : .button }
+    override func accessibilityLabel() -> String? { stringValue }
     override func accessibilityPerformPress() -> Bool {
         guard let onClick else { return false }
         onClick()
@@ -764,6 +765,12 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) { (window as? OverlayPanel)?.beginPress() }
     override func mouseDragged(with event: NSEvent) { (window as? OverlayPanel)?.continuePress() }
     override func mouseUp(with event: NSEvent) { _ = (window as? OverlayPanel)?.endPress() }
+
+    // The gaps between controls are background too, so they drag on the first click.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSControl || hit is NSText ? hit : self
+    }
 
     private func setup() {
         wantsLayer = true

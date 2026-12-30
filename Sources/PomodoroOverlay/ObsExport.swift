@@ -18,6 +18,7 @@ final class ObsExport: ObservableObject {
 
     /// Our own subfolder of the one you chose, so nothing of yours is ever overwritten.
     private var folderURL: URL?
+    private var accessed: URL?
     private var lastWritten: [String: String] = [:]
     private let defaults = UserDefaults.standard
 
@@ -69,11 +70,23 @@ final class ObsExport: ObservableObject {
     private func use(_ chosen: URL, saveBookmark: Bool) throws {
         // Held for as long as the app runs; the files change every second.
         guard chosen.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
-        if saveBookmark {
-            defaults.set(try chosen.bookmarkData(options: .withSecurityScope), forKey: PrefKey.obsFolderBookmark)
+        var bookmark: Data?
+        do {
+            // A bookmark follows its folder, even into the Trash.
+            var relationship = FileManager.URLRelationship.other
+            try FileManager.default.getRelationship(&relationship, of: .trashDirectory, in: .userDomainMask, toItemAt: chosen)
+            if relationship != .other { throw CocoaError(.fileNoSuchFile) }
+            if saveBookmark { bookmark = try chosen.bookmarkData(options: .withSecurityScope) }
+        } catch {
+            chosen.stopAccessingSecurityScopedResource()
+            throw error
         }
+        accessed?.stopAccessingSecurityScopedResource()
+        accessed = chosen
         folderURL = chosen.appendingPathComponent("Pomodoro Overlay", isDirectory: true)
         lastWritten = [:]
+        // Last, because saving a preference updates the files, which must go to the new folder.
+        if let bookmark { defaults.set(bookmark, forKey: PrefKey.obsFolderBookmark) }
     }
 
     func write(_ snapshot: Snapshot) {
@@ -97,13 +110,15 @@ final class ObsExport: ObservableObject {
             if problem == nil { report("Choose a folder for the OBS files.") }
             return
         }
-        if !FileManager.default.fileExists(atPath: folderURL.path) { lastWritten = [:] }
+        let isMissing = !FileManager.default.fileExists(atPath: folderURL.path)
+        if isMissing { lastWritten = [:] }
         // Only touch a file when its text changes, so OBS reloads at most once a second.
         let changed = files.filter { lastWritten[$0.key] != $0.value }
         guard !changed.isEmpty else { return }
         do {
-            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
-            for (name, text) in changed {
+            // Fails if the folder you chose has been moved or deleted, rather than bringing it back.
+            if isMissing { try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: false) }
+            for (name, text) in changed.sorted(by: { $0.key < $1.key }) {
                 try text.write(to: folderURL.appendingPathComponent(name), atomically: true, encoding: .utf8)
                 lastWritten[name] = text
             }

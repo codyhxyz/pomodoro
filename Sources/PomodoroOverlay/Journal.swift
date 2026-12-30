@@ -69,6 +69,7 @@ final class Journal: ObservableObject {
         entries.append(entry)
         do {
             try save(entry)
+            problem = nil
         } catch {
             problem = "“\(entry.task)” wasn’t saved to your journal: \(error.localizedDescription)"
         }
