@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Blocking accountability prompt. There is no way to wave it away: you either commit
-/// to focusing or write enough to explain yourself, and the explanation is always
-/// written to the journal by the caller.
+/// Accountability prompt. Ending a focus early takes a written reason; the only other way
+/// out is to keep focusing. An idle reminder can be skipped, but a written reason buys
+/// more quiet. The caller journals every answer.
 enum JustificationPrompt {
     static let minimumCharacters = 50
 
@@ -17,11 +17,12 @@ enum JustificationPrompt {
         /// Carries whatever was typed, so it can become the task you're about to focus on.
         case focus(typed: String)
         case explained(String)
+        case skipped
     }
 
     static func run(_ context: Context) -> Outcome {
         var outcome: Outcome = .focus(typed: "")
-        let window = UndismissableWindow(
+        let window = PromptWindow(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 220),
             styleMask: [.titled, .fullSizeContentView],
             backing: .buffered,
@@ -30,7 +31,10 @@ enum JustificationPrompt {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.level = .screenSaver
+        // Above the overlay, which sits at .screenSaver.
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        // Never hold up Quit, Log Out or Restart.
+        window.preventsApplicationTerminationWhenModal = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentView = NSHostingView(rootView: JustificationView(context: context) { result in
             outcome = result
@@ -46,10 +50,8 @@ enum JustificationPrompt {
     }
 }
 
-private final class UndismissableWindow: NSWindow {
+private final class PromptWindow: NSWindow {
     override var canBecomeKey: Bool { true }
-    // Escape and Cmd-. would otherwise give a free way out.
-    override func cancelOperation(_ sender: Any?) { NSSound.beep() }
 }
 
 private struct JustificationView: View {
@@ -73,9 +75,9 @@ private struct JustificationView: View {
         }
     }
 
-    private var trimmedTask: String { task.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedTask: String { task.collapsed }
     private var trimmedReason: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var remaining: Int { max(0, JustificationPrompt.minimumCharacters - trimmedReason.count) }
+    private var remaining: Int { max(0, JustificationPrompt.minimumCharacters - trimmedReason.collapsed.count) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -107,6 +109,7 @@ private struct JustificationView: View {
             Button("Not now…") { isExplaining = true }
                 .buttonStyle(.link)
             Spacer()
+            skipButton
             Button("Start Focus", action: startFocus)
                 .keyboardShortcut(.defaultAction)
                 .disabled(trimmedTask.isEmpty)
@@ -142,10 +145,16 @@ private struct JustificationView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+            if case .idleReminder = context { skipButton }
             Button(logButtonTitle) { finish(.explained(trimmedReason)) }
                 .keyboardShortcut(.defaultAction)
                 .disabled(remaining > 0)
         }
+    }
+
+    private var skipButton: some View {
+        Button("Skip") { finish(.skipped) }
+            .keyboardShortcut(.cancelAction)
     }
 
     @ViewBuilder private var backButton: some View {
@@ -155,27 +164,28 @@ private struct JustificationView: View {
                 .buttonStyle(.link)
         case .endingFocusEarly:
             Button("Keep Focusing") { finish(.focus(typed: "")) }
+                .keyboardShortcut(.cancelAction)
         }
     }
 
     private var reasonTitle: String {
         switch context {
-        case .idleReminder: return "Why aren't you focusing?"
+        case .idleReminder: return "What are you doing, and why?"
         case .endingFocusEarly: return "Why are you stopping early?"
         }
     }
 
     private var reasonSubtitle: String? {
         switch context {
-        case .idleReminder: return nil
+        case .idleReminder: return "Write it down and you won’t be asked again for \(Prefs.focusMinutes) min."
         case let .endingFocusEarly(task, minutes): return "\(minutes) min into “\(task)”"
         }
     }
 
     private var logButtonTitle: String {
         switch context {
-        case .idleReminder: return "Log"
-        case .endingFocusEarly: return "Stop & Log"
+        case .idleReminder: return "Save to Journal"
+        case .endingFocusEarly: return "End Focus"
         }
     }
 

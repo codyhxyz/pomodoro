@@ -5,11 +5,11 @@ import SwiftUI
 enum LaunchAtLogin {
     static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
 
-    static func set(_ enabled: Bool) {
+    static func set(_ enabled: Bool) throws {
         if enabled {
-            try? SMAppService.mainApp.register()
+            try SMAppService.mainApp.register()
         } else {
-            try? SMAppService.mainApp.unregister()
+            try SMAppService.mainApp.unregister()
         }
     }
 }
@@ -55,16 +55,28 @@ final class WindowPresenter {
 struct SettingsView: View {
     @AppStorage(PrefKey.focusMinutes) private var focusMinutes = 25
     @AppStorage(PrefKey.breakMinutes) private var breakMinutes = 5
+    @AppStorage(PrefKey.idleReminderEnabled) private var idleReminderEnabled = true
     @AppStorage(PrefKey.idleReminderMinutes) private var idleReminderMinutes = 5
     @AppStorage(PrefKey.obsExportEnabled) private var obsExportEnabled = false
+    @ObservedObject private var obs = ObsExport.shared
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var launchAtLoginProblem: String?
+
+    private static let privacyURL = URL(string: "https://github.com/codyhxyz/pomodoro/blob/main/PRIVACY.md")!
+    private static let supportURL = URL(string: "https://github.com/codyhxyz/pomodoro/issues")!
 
     var body: some View {
         Form {
             Section {
                 Stepper("Focus  \(focusMinutes) min", value: $focusMinutes, in: 1...180)
                 Stepper("Break  \(breakMinutes) min", value: $breakMinutes, in: 1...60)
-                Stepper("Remind me every \(idleReminderMinutes) min", value: $idleReminderMinutes, in: 1...60)
+            }
+
+            Section {
+                Toggle("Remind me when no timer is running", isOn: $idleReminderEnabled)
+                if idleReminderEnabled {
+                    Stepper("After  \(idleReminderMinutes) min", value: $idleReminderMinutes, in: 1...60)
+                }
             }
 
             Section {
@@ -74,21 +86,43 @@ struct SettingsView: View {
             Section {
                 Toggle("Show in OBS", isOn: $obsExportEnabled)
                 if obsExportEnabled {
-                    Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt. If macOS says OBS wants to access data from other apps, click Allow.")
+                    Text("In OBS, add a Text (FreeType 2) source, tick “Read from file”, and pick one of these files: status.txt, task.txt, time.txt or mode.txt.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let problem = obs.problem {
+                        Text(problem).foregroundStyle(.red)
+                    }
                     Button("Show Files in Finder") { ObsExport.shared.revealInFinder() }
                 }
             }
 
             Section {
-                Toggle("Open at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in LaunchAtLogin.set(enabled) }
+                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                if let launchAtLoginProblem {
+                    Text(launchAtLoginProblem).foregroundStyle(.red)
+                }
+            }
+
+            Section {
+                HStack(spacing: 16) {
+                    Link("Privacy Policy", destination: Self.privacyURL)
+                    Link("Support", destination: Self.supportURL)
+                }
             }
         }
         .formStyle(.grouped)
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try LaunchAtLogin.set(enabled)
+            launchAtLoginProblem = nil
+        } catch {
+            launchAtLoginProblem = error.localizedDescription
+        }
+        launchAtLogin = LaunchAtLogin.isEnabled
     }
 }

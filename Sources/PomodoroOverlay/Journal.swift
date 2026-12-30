@@ -40,10 +40,11 @@ final class Journal: ObservableObject {
 
     let fileURL: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Pomodoro Overlay", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("journal.jsonl")
+        return base.appendingPathComponent("Pomodoro Overlay/journal.jsonl")
     }()
+
+    /// Why the saved journal couldn't be read, shown in the Journal window.
+    @Published private(set) var loadProblem: String?
 
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -64,36 +65,72 @@ final class Journal: ObservableObject {
 
     func append(_ entry: JournalEntry) {
         entries.append(entry)
-        guard var line = try? encoder.encode(entry) else { return }
-        line.append(0x0A)
-        if let handle = try? FileHandle(forWritingTo: fileURL) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: line)
-        } else {
-            try? line.write(to: fileURL, options: .atomic)
+        do {
+            try save(entry)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "This entry wasn’t saved to your journal"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
         }
     }
 
+    private func save(_ entry: JournalEntry) throws {
+        var line = try encoder.encode(entry)
+        line.append(0x0A)
+
+        let files = FileManager.default
+        guard files.fileExists(atPath: fileURL.path) else {
+            try files.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try line.write(to: fileURL, options: .withoutOverwriting)
+            return
+        }
+        let handle = try FileHandle(forUpdating: fileURL)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            // A write cut short leaves no newline; don't glue this entry onto it.
+            try handle.seek(toOffset: end - 1)
+            if try handle.read(upToCount: 1) != Data([0x0A]) { line.insert(0x0A, at: 0) }
+        }
+        try handle.write(contentsOf: line)
+    }
+
     func load() {
-        guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
-        entries = text.split(separator: "\n").compactMap { line in
-            try? decoder.decode(JournalEntry.self, from: Data(line.utf8))
+        do {
+            // Line by line, so one damaged entry can't hide the rest.
+            entries = try Data(contentsOf: fileURL).split(separator: 0x0A).compactMap {
+                try? decoder.decode(JournalEntry.self, from: $0)
+            }
+            loadProblem = nil
+        } catch CocoaError.fileReadNoSuchFile {
+            entries = []
+        } catch {
+            loadProblem = "Couldn’t read your journal: \(error.localizedDescription)"
         }
     }
 }
 
 struct JournalView: View {
     @ObservedObject var journal = Journal.shared
+    @State private var reasonsOnly = false
+
+    private var shown: [JournalEntry] {
+        reasonsOnly ? journal.entries.filter { $0.note != nil } : journal.entries
+    }
 
     private var days: [(day: Date, entries: [JournalEntry])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: journal.entries.reversed()) { calendar.startOfDay(for: $0.date) }
+        let grouped = Dictionary(grouping: shown.reversed()) { calendar.startOfDay(for: $0.date) }
         return grouped.keys.sorted(by: >).map { ($0, grouped[$0]!) }
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            if let problem = journal.loadProblem {
+                Text(problem).foregroundStyle(.red).padding(10)
+            }
             if journal.entries.isEmpty {
                 Text("Nothing yet")
                     .foregroundStyle(.secondary)
@@ -110,6 +147,13 @@ struct JournalView: View {
             }
             Divider()
             HStack {
+                Picker("Show", selection: $reasonsOnly) {
+                    Text("Everything").tag(false)
+                    Text("Reasons").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
                 Spacer()
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([journal.fileURL])
@@ -125,16 +169,18 @@ struct JournalView: View {
         let weekAgo = Date().addingTimeInterval(-7 * 24 * 60 * 60)
         let recent = journal.entries.filter { $0.date >= weekAgo }
         let completed = recent.filter { $0.kind == .completedFocus }
-        let minutes = completed.reduce(0) { $0 + ($1.minutes ?? 0) }
+        let minutes = recent.reduce(0) { $0 + ($1.minutes ?? 0) }
         let interruptions = recent.count - completed.count
-        return HStack(spacing: 24) {
-            stat("\(completed.count)", "sessions")
-            stat("\(minutes / 60)h \(minutes % 60)m", "focused")
-            stat("\(interruptions)", "stepped away")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Last 7 days").font(.headline)
+            HStack(spacing: 24) {
+                stat("\(completed.count)", "finished")
+                stat("\(minutes / 60)h \(minutes % 60)m", "focused")
+                stat("\(interruptions)", "stepped away")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)
-        .help("Last 7 days")
     }
 
     private func stat(_ value: String, _ label: String) -> some View {

@@ -32,7 +32,8 @@ final class CalendarSync: ObservableObject {
     /// Set while the user is off adding a Google account in System Settings.
     private var wantsGoogle = false
 
-    var isEnabled: Bool { defaults.bool(forKey: PrefKey.calendarSyncEnabled) && selectedCalendar() != nil }
+    /// Why the last finished focus didn't reach the calendar, shown in the menu and Settings.
+    @Published private(set) var problem: String?
 
     private init() {
         refresh()
@@ -62,6 +63,7 @@ final class CalendarSync: ObservableObject {
     var hasGoogle: Bool { options.contains(where: \.isGoogle) }
 
     func connectApple() {
+        wantsGoogle = false
         requestAccess { [weak self] granted in
             guard let self, granted else { self?.refresh(); return }
             self.refresh()
@@ -89,7 +91,10 @@ final class CalendarSync: ObservableObject {
     private func select(_ id: String) {
         defaults.set(id, forKey: PrefKey.calendarID)
         defaults.set(true, forKey: PrefKey.calendarSyncEnabled)
+        problem = nil
     }
+
+    func clearProblem() { problem = nil }
 
     private static func isGoogle(_ source: EKSource) -> Bool {
         let title = source.title.lowercased()
@@ -98,8 +103,14 @@ final class CalendarSync: ObservableObject {
     }
 
     func saveFocusSession(task: String, start: Date, end: Date) {
-        guard isEnabled, let calendar = selectedCalendar() else { return }
+        guard defaults.bool(forKey: PrefKey.calendarSyncEnabled) else { return }
         guard end.timeIntervalSince(start) >= TimeInterval(Self.minimumSyncedMinutes * 60) else { return }
+        guard let calendar = selectedCalendar() else {
+            problem = hasAccess
+                ? "The calendar you chose is missing, so your last focus wasn’t added. Choose another."
+                : "Calendar access is off, so your last focus wasn’t added."
+            return
+        }
 
         let event = EKEvent(eventStore: store)
         event.title = "🍅 \(task)"
@@ -107,7 +118,12 @@ final class CalendarSync: ObservableObject {
         event.endDate = end
         event.calendar = calendar
         event.notes = "Focus session logged by Pomodoro Overlay."
-        try? store.save(event, span: .thisEvent, commit: true)
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+            problem = nil
+        } catch {
+            problem = "Your last focus wasn’t added to the calendar: \(error.localizedDescription)"
+        }
     }
 
     static func openInternetAccounts() {
@@ -153,6 +169,11 @@ struct CalendarSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let problem = sync.problem {
+                Text(problem)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if sync.isDenied {
                 Button("Allow Calendar Access…") { CalendarSync.openPrivacySettings() }
             } else if !sync.hasAccess || calendarID.isEmpty {
@@ -176,6 +197,7 @@ struct CalendarSettingsView: View {
                     }
                 }
                 .disabled(!enabled)
+                .onChange(of: calendarID) { sync.clearProblem() }
                 if !sync.hasGoogle {
                     Button("Use Google Calendar…", action: sync.connectGoogle)
                         .buttonStyle(.link)

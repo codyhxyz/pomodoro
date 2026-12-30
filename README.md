@@ -10,18 +10,21 @@ A floating macOS timer that keeps your current task in view, and asks why when y
 
 **[Download for Mac](https://github.com/codyhxyz/pomodoro/releases/latest/download/Pomodoro-Overlay.dmg)** · macOS 14+, Apple silicon and Intel · signed and notarized by Apple
 
-Open the disk image and drag Pomodoro Overlay into Applications. It's still early, so pardon our juice 🍅.
+Open the disk image and drag Pomodoro Overlay into Applications.
 
 ## What it does
 
 - **Stays on top.** Your task and the time left float above everything, including full-screen apps. Drag it anywhere. Click the task or the time to change it.
-- **Holds you to it.** There's no "Later" button. Skipping a reminder or ending a focus early means writing down why, in at least 50 characters.
-- **Keeps a journal.** Every finished focus and every reason goes in the journal (⌘J), with a 7-day summary.
-- **Flows into breaks.** Breaks start on their own. The next focus waits for you, ringing until you're back.
+- **Holds you to it.** Ending a focus early means writing down why, in at least 50 characters.
+- **Nudges you back.** When no timer is running, it asks what you're working on. Skip it and it asks again later; write down why and it leaves you alone for a full focus. You can turn it off.
+- **Keeps a journal.** Every finished focus and every reason goes in the journal, with a 7-day summary.
+- **Flows into breaks.** Breaks start on their own. The next focus waits for you, with an alarm for up to two minutes.
 - **Fills in your calendar.** Focus sessions of 5 minutes or more can become events on any calendar your Mac knows about: iCloud, Google, or Exchange.
 - **Works on stream.** Turn on "Show in OBS" in Settings, then point an OBS text source at one of the files it lists. macOS may ask you to let OBS access data from other apps.
 
 ## Principles
+
+What it's for, and how to judge it, is in [MISSION.md](MISSION.md).
 
 - Minimal, native, free, and open source.
 - As few settings and design decisions as possible.

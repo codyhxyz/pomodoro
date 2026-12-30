@@ -6,6 +6,7 @@ struct SetupView: View {
 
     @AppStorage(PrefKey.focusMinutes) private var focusMinutes = 25
     @AppStorage(PrefKey.breakMinutes) private var breakMinutes = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step = Step.welcome
 
     private enum Step: Int, CaseIterable {
@@ -21,8 +22,9 @@ struct SetupView: View {
             ZStack {
                 content
                     .id(step)
-                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                            removal: .move(edge: .leading).combined(with: .opacity)))
+                    .transition(reduceMotion ? .opacity
+                        : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                      removal: .move(edge: .leading).combined(with: .opacity)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 44)
@@ -42,7 +44,11 @@ struct SetupView: View {
             VStack(spacing: 12) {
                 Text("🍅").font(.system(size: 72))
                 Text("Pomodoro Overlay").font(.system(size: 26, weight: .bold))
+                Text("Keeps your task and the time left on top of everything. Asks why when you stop early, and saves your answers in a journal on this Mac.")
+                Text("When no timer is running, it asks what you’re working on. You can turn that off in Settings.")
+                    .foregroundStyle(.secondary)
             }
+            .multilineTextAlignment(.center)
             .frame(maxHeight: .infinity)
 
         case .rhythm:
@@ -53,10 +59,10 @@ struct SetupView: View {
                     }
                 }
             }
-            .onAppear(perform: selectDefaultPresetIfNeeded)
 
         case .calendar:
-            page("Calendar") {
+            page("Calendar (optional)") {
+                Text("Add each finished focus of \(CalendarSync.minimumSyncedMinutes) minutes or more to a calendar.")
                 CalendarSettingsView()
             }
         }
@@ -100,12 +106,6 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Keeps a preset highlighted so there's always a visible default choice.
-    private func selectDefaultPresetIfNeeded() {
-        guard !Self.presets.contains(where: { $0 == (focusMinutes, breakMinutes) }) else { return }
-        (focusMinutes, breakMinutes) = Self.defaultPreset
-    }
-
     private func presetCard(focus: Int, rest: Int) -> some View {
         let selected = focusMinutes == focus && breakMinutes == rest
         return Button {
@@ -128,5 +128,6 @@ struct SetupView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

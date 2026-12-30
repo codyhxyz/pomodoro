@@ -5,25 +5,30 @@ private enum SessionMode: String {
     case shortBreak = "Break"
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem!
     private var statusMenu: NSMenu!
     private var toggleOverlayMenuItem: NSMenuItem!
     private var stopAlarmMenuItem: NSMenuItem!
+    private var endSessionMenuItem: NSMenuItem!
+    private var calendarProblemMenuItem: NSMenuItem!
     private var panel: NSPanel!
     private var overlayView: OverlayView!
     private var tickTimer: Timer?
     private var alarmTimer: Timer?
     private var idleReminderTimer: Timer?
+    /// Keeps App Nap from stalling the timer while the overlay is hidden.
+    private var activity: NSObjectProtocol?
     private var isAlarmRinging = false
+    /// A break has ended and the next focus hasn't started; outlasts the alarm.
+    private var isBreakOver = false
     private var isPromptVisible = false
     private var isOverlayVisible = true
     private let alarmSound = NSSound(named: NSSound.Name("Glass"))
     private let windows = WindowPresenter()
-    private var idleReminderInterval: TimeInterval { TimeInterval(Prefs.idleReminderMinutes * 60) }
-    /// Wall-clock start of the current focus session; nil until a fresh focus starts.
-    private var focusStartedAt: Date?
+    private var idleReminderMinutes = Prefs.idleReminderMinutes
+    private var idleReminderEnabled = Prefs.idleReminderEnabled
     private var obsExportWasEnabled = ObsExport.shared.isEnabled
 
     private var currentTask: String {
@@ -39,32 +44,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var focusSeconds: Int { Prefs.focusMinutes * 60 }
-    private var breakSeconds: Int { Prefs.breakMinutes * 60 }
-
-    /// A focus counts as "in progress" once it has started, even while paused.
-    private var isFocusInProgress: Bool { mode == .focus && focusStartedAt != nil }
-
-    private var elapsedFocusMinutes: Int {
-        guard let focusStartedAt else { return 0 }
-        return Int(Date().timeIntervalSince(focusStartedAt) / 60)
-    }
+    /// What the journal and calendar call the task.
+    private var taskName: String { hasCurrentTask ? currentTask : "No task" }
 
     private var mode: SessionMode = .focus
-    private var isRunning = false
-    private var remainingSeconds = 25 * 60
+    private var clock = SessionClock(minutes: Prefs.focusMinutes)
+    private var isRunning: Bool { clock.isRunning }
+
+    /// The length a fresh session of the current kind gets.
+    private var fullMinutes: Int { mode == .focus ? Prefs.focusMinutes : Prefs.breakMinutes }
+
+    /// A focus counts as "in progress" once it has started, even while paused.
+    private var isFocusInProgress: Bool { mode == .focus && clock.hasStarted }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        buildMainMenu()
         buildStatusMenu()
         buildOverlay()
-        mode = .focus
-        remainingSeconds = focusSeconds
-        isRunning = false
         updateUI()
         showOverlay()
         NotificationCenter.default.addObserver(
             self, selector: #selector(preferencesChanged), name: UserDefaults.didChangeNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
 
         if !defaults.bool(forKey: PrefKey.hasCompletedSetup) {
@@ -86,21 +90,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             obsExportWasEnabled = ObsExport.shared.isEnabled
             if !obsExportWasEnabled { ObsExport.shared.clear() }
         }
-        // Pick up new lengths from Settings, but never yank time out from under a session in progress.
-        if mode == .focus, !isRunning, !isAlarmRinging, !isFocusInProgress {
-            remainingSeconds = focusSeconds
-        }
-        if idleReminderTimer != nil {
+        refreshUnstartedSession()
+        // Any preference lands here, so only restart the countdown when the reminder itself changed.
+        if (idleReminderMinutes, idleReminderEnabled) != (Prefs.idleReminderMinutes, Prefs.idleReminderEnabled) {
+            idleReminderMinutes = Prefs.idleReminderMinutes
+            idleReminderEnabled = Prefs.idleReminderEnabled
             resetIdleReminderCountdown()
         }
         updateUI()
     }
 
+    /// Picks up new lengths from Settings, but never yanks time out from under a session in progress.
+    private func refreshUnstartedSession() {
+        if !clock.hasStarted { clock = SessionClock(minutes: fullMinutes) }
+    }
+
+    /// Opening the app again always brings the overlay back, even if the menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showOverlay()
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        tickTimer?.invalidate()
-        alarmTimer?.invalidate()
-        idleReminderTimer?.invalidate()
+        if isFocusInProgress {
+            clock.pause()
+            Journal.shared.append(JournalEntry(
+                kind: .endedFocusEarly, task: taskName, note: "Quit the app.", minutes: clock.elapsedMinutes
+            ))
+        }
         if ObsExport.shared.isEnabled { ObsExport.shared.clear() }
+    }
+
+    /// Never on screen for a menu bar app, but it's what makes ⌘C, ⌘V, ⌘A, ⌘Z and ⌘W work.
+    private func buildMainMenu() {
+        let app = NSMenu()
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Quit Pomodoro Overlay", action: #selector(quit), keyEquivalent: "q").target = self
+
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Journal", action: #selector(showJournal), keyEquivalent: "j").target = self
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        let main = NSMenu()
+        for submenu in [app, edit, window] {
+            let item = NSMenuItem()
+            item.submenu = submenu
+            main.addItem(item)
+        }
+        NSApp.mainMenu = main
+    }
+
+    /// Lets the menus reach us while a prompt is up; `validateMenuItem` then allows only Quit.
+    @objc var worksWhenModal: Bool { true }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        !isPromptVisible || item.action == #selector(quit)
     }
 
     private func buildStatusMenu() {
@@ -111,13 +164,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu = NSMenu()
         stopAlarmMenuItem = addMenuItem(title: "Stop Alarm", action: #selector(stopAlarmFromUser), keyEquivalent: "s")
         stopAlarmMenuItem.isHidden = true
+        calendarProblemMenuItem = addMenuItem(title: "⚠️ Calendar Problem…", action: #selector(showSettings), keyEquivalent: "")
+        calendarProblemMenuItem.isHidden = true
         addMenuItem(title: "Set Task…", action: #selector(setCurrentTask), keyEquivalent: "t")
         statusMenu.addItem(NSMenuItem.separator())
-        addMenuItem(title: "Start / Pause", action: #selector(toggleStartPause), keyEquivalent: " ")
-        addMenuItem(title: "Reset", action: #selector(resetFocus), keyEquivalent: "r")
+        addMenuItem(title: "Start / Pause", action: #selector(toggleStartPause), keyEquivalent: "p")
+        endSessionMenuItem = addMenuItem(title: "End Focus", action: #selector(endSession), keyEquivalent: "r")
         addMenuItem(title: "Start Break", action: #selector(startBreakFromMenu), keyEquivalent: "b")
         statusMenu.addItem(NSMenuItem.separator())
-        toggleOverlayMenuItem = addMenuItem(title: "Hide Overlay", action: #selector(toggleOverlay), keyEquivalent: "o")
+        toggleOverlayMenuItem = addMenuItem(title: "", action: #selector(toggleOverlay), keyEquivalent: "o")
         addMenuItem(title: "Journal…", action: #selector(showJournal), keyEquivalent: "j")
         addMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         addMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
@@ -133,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildOverlay() {
-        overlayView = OverlayView(frame: NSRect(x: 0, y: 0, width: 300, height: 84))
+        overlayView = OverlayView(frame: NSRect(x: 0, y: 0, width: 320, height: 84))
         overlayView.onToggle = { [weak self] in self?.toggleStartPause() }
         overlayView.currentTask = { [weak self] in
             guard let self, self.hasCurrentTask else { return "" }
@@ -144,11 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateUI()
         }
         overlayView.currentMinutes = { [weak self] in
-            self?.mode == .focus ? Prefs.focusMinutes : Prefs.breakMinutes
+            guard let self else { return 0 }
+            return Int((Double(self.clock.remainingSeconds) / 60).rounded(.up))
         }
         overlayView.onSetMinutes = { [weak self] in self?.setLength(minutes: $0) }
         overlayView.onSkipBreak = { [weak self] in self?.skipBreak() }
-        overlayView.onReset = { [weak self] in self?.resetCurrentSession() }
+        overlayView.onReset = { [weak self] in self?.endSession() }
         overlayView.onStopAlarm = { [weak self] in self?.stopAlarmFromUser() }
         overlayView.onQuit = { [weak self] in self?.quit() }
 
@@ -166,6 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
+        // Clicking a button shouldn't take typing away from the app you're working in.
+        panel.becomesKeyOnlyIfNeeded = true
+        // It's always dark, so its text selection and controls should be too.
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isMovableByWindowBackground = true
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -179,25 +239,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static let overlayOriginKey = "overlayOrigin"
 
-    /// Puts the overlay where you last dragged it, or the bottom-right corner if that
-    /// spot is gone (e.g. its display was unplugged).
+    /// Puts the overlay where you last dragged it, nudged fully on screen, or in the
+    /// bottom-right corner if that spot is gone (e.g. its display was unplugged).
     private func positionOverlay() {
+        let size = panel.frame.size
         if let saved = defaults.string(forKey: Self.overlayOriginKey) {
-            let origin = NSPointFromString(saved)
-            let frame = NSRect(origin: origin, size: panel.frame.size)
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
-                panel.setFrameOrigin(origin)
+            let frame = NSRect(origin: NSPointFromString(saved), size: size)
+            func overlap(_ screen: NSScreen) -> CGFloat {
+                let shared = screen.frame.intersection(frame)
+                return shared.width * shared.height
+            }
+            if let screen = NSScreen.screens.max(by: { overlap($0) < overlap($1) }), overlap(screen) > 0 {
+                let area = screen.visibleFrame
+                panel.setFrameOrigin(NSPoint(x: min(max(frame.minX, area.minX), area.maxX - size.width),
+                                             y: min(max(frame.minY, area.minY), area.maxY - size.height)))
                 return
             }
         }
         guard let screen = targetScreen() else { return }
         let margin: CGFloat = 24
-        let size = overlayView.bounds.size
         let frame = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: frame.maxX - size.width - margin, y: frame.minY + margin))
     }
 
+    @objc private func screensChanged() {
+        positionOverlay()
+    }
+
+    /// Remembers only your own drags, so a move macOS makes when displays change isn't saved over them.
     @objc private func overlayMoved() {
+        guard NSEvent.pressedMouseButtons != 0 || NSApp.currentEvent?.type == .leftMouseUp else { return }
         defaults.set(NSStringFromPoint(panel.frame.origin), forKey: Self.overlayOriginKey)
     }
 
@@ -212,19 +283,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.tick()
         }
         RunLoop.main.add(tickTimer!, forMode: .common)
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Timing a session"
+        )
     }
 
     private func stopTicker() {
         tickTimer?.invalidate()
         tickTimer = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
     }
+
+    private static let alarmLimit: TimeInterval = 120
 
     private func startAlarm() {
         guard alarmTimer == nil else { return }
         isAlarmRinging = true
+        pauseIdleReminderCountdown()
         playAlarmOnce()
+        let startedAt = ProcessInfo.processInfo.systemUptime
         alarmTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
-            self?.playAlarmOnce()
+            // Nobody's there. Go quiet; the overlay still says the break is over.
+            if ProcessInfo.processInfo.systemUptime - startedAt > Self.alarmLimit {
+                self?.stopAlarm()
+            } else {
+                self?.playAlarmOnce()
+            }
         }
         RunLoop.main.add(alarmTimer!, forMode: .common)
     }
@@ -254,19 +339,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         idleReminderTimer = nil
     }
 
-    private func resetIdleReminderCountdown() {
+    /// Starts the wait for the next idle reminder: the usual one, or longer after a written reason.
+    private func resetIdleReminderCountdown(minutes: Int? = nil) {
         pauseIdleReminderCountdown()
-        guard isOverlayVisible, !isRunning, !isAlarmRinging else { return }
+        guard idleReminderEnabled, defaults.bool(forKey: PrefKey.hasCompletedSetup),
+              isOverlayVisible, !isRunning, !isAlarmRinging else { return }
 
-        idleReminderTimer = Timer.scheduledTimer(withTimeInterval: idleReminderInterval, repeats: false) { [weak self] _ in
+        let wait = TimeInterval((minutes ?? idleReminderMinutes) * 60)
+        idleReminderTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             self?.showIdleReminderIfNeeded()
         }
         RunLoop.main.add(idleReminderTimer!, forMode: .common)
     }
 
     private func showIdleReminderIfNeeded() {
-        defer { resetIdleReminderCountdown() }
-        guard isOverlayVisible, !isRunning, !isAlarmRinging, !isPromptVisible else { return }
+        guard !isPromptVisible else { return }
+        // Keep a task you were halfway through typing.
+        overlayView.finishEditing()
 
         NSSound.beep()
 
@@ -277,101 +366,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch outcome {
         case let .focus(typed):
             // "What are you working on?" → whatever you answered is the task this focus is for.
-            let task = typed.split(whereSeparator: \.isNewline).joined(separator: " ")
-                .trimmingCharacters(in: .whitespaces)
-            if !task.isEmpty {
-                currentTask = task
-                updateUI()
-            }
-            startCurrentTimer()
+            currentTask = typed
+            if mode == .shortBreak { skipBreak() } else { startCurrentTimer() }
         case let .explained(note):
-            Journal.shared.append(JournalEntry(kind: .skippedReminder, task: currentTask, note: note))
+            Journal.shared.append(JournalEntry(kind: .skippedReminder, task: taskName, note: note))
+            resetIdleReminderCountdown(minutes: Prefs.focusMinutes)
+        case .skipped:
+            Journal.shared.append(JournalEntry(kind: .skippedReminder, task: taskName))
+            resetIdleReminderCountdown()
         }
     }
 
     /// Returns true if it's fine to throw away the current focus session.
     /// Abandoning a started focus requires an explanation, which is journaled.
     private func confirmEndingFocusEarly() -> Bool {
-        guard isFocusInProgress, !isAlarmRinging else { return true }
+        guard isFocusInProgress else { return true }
 
-        let wasRunning = isRunning
+        // Hold the clock, so the focus can't finish behind the question.
+        clock.pause()
+        stopTicker()
+        overlayView.finishEditing()
+        updateUI()
+
         isPromptVisible = true
-        let outcome = JustificationPrompt.run(.endingFocusEarly(task: currentTask, elapsedMinutes: elapsedFocusMinutes))
+        let outcome = JustificationPrompt.run(.endingFocusEarly(task: taskName, elapsedMinutes: clock.elapsedMinutes))
         isPromptVisible = false
 
-        switch outcome {
-        case .focus:
-            if !wasRunning { startCurrentTimer() }
+        guard case let .explained(note) = outcome else {
+            startCurrentTimer()
             return false
-        case let .explained(note):
-            Journal.shared.append(JournalEntry(
-                kind: .endedFocusEarly, task: currentTask, note: note, minutes: elapsedFocusMinutes
-            ))
-            focusStartedAt = nil
-            return true
         }
+        Journal.shared.append(JournalEntry(
+            kind: .endedFocusEarly, task: taskName, note: note, minutes: clock.elapsedMinutes
+        ))
+        return true
     }
 
     private func tick() {
-        guard isRunning else { return }
-        remainingSeconds = max(0, remainingSeconds - 1)
-        if remainingSeconds == 0 {
-            finishSession()
-        }
+        if clock.isFinished { finishSession() }
         updateUI()
     }
 
     /// Focus → break flows straight on with a single chime. Break → focus waits for you,
     /// ringing until you press Start, so a focus never runs while you're away.
     private func finishSession() {
+        overlayView.discardTimeEdit()
         if mode == .focus {
+            Journal.shared.append(JournalEntry(kind: .completedFocus, task: taskName, minutes: clock.elapsedMinutes))
+            // Paused time isn't focus, so the event covers only the minutes that were.
             let end = Date()
-            let start = focusStartedAt ?? end.addingTimeInterval(-TimeInterval(focusSeconds))
-            Journal.shared.append(JournalEntry(
-                kind: .completedFocus, task: currentTask, minutes: Int(end.timeIntervalSince(start) / 60)
-            ))
-            CalendarSync.shared.saveFocusSession(task: currentTask, start: start, end: end)
-            focusStartedAt = nil
-            mode = .shortBreak
-            remainingSeconds = breakSeconds
+            CalendarSync.shared.saveFocusSession(task: taskName, start: end.addingTimeInterval(-clock.elapsed), end: end)
+            begin(.shortBreak)
             playAlarmOnce()
         } else {
-            mode = .focus
-            remainingSeconds = focusSeconds
-            isRunning = false
-            stopTicker()
+            ready(.focus)
+            isBreakOver = true
             startAlarm()
-            resetIdleReminderCountdown()
         }
     }
 
-    private func startFocus() {
-        mode = .focus
-        remainingSeconds = focusSeconds
-        focusStartedAt = Date()
-        isRunning = true
-        pauseIdleReminderCountdown()
-        startTickerIfNeeded()
+    /// Puts a fresh session on the overlay, waiting to be started.
+    private func ready(_ newMode: SessionMode) {
+        mode = newMode
+        clock = SessionClock(minutes: fullMinutes)
+        stopTicker()
+        resetIdleReminderCountdown()
         updateUI()
     }
 
-    private func startBreak() {
-        mode = .shortBreak
-        remainingSeconds = breakSeconds
-        isRunning = true
+    private func begin(_ newMode: SessionMode) {
+        ready(newMode)
+        startClock()
+    }
+
+    private func startClock() {
+        isBreakOver = false
+        clock.start()
         pauseIdleReminderCountdown()
         startTickerIfNeeded()
         updateUI()
     }
 
     private func updateUI() {
-        let minutes = remainingSeconds / 60
-        let seconds = remainingSeconds % 60
-        let time = String(format: "%02d:%02d", minutes, seconds)
-        let fullLength = mode == .focus ? focusSeconds : breakSeconds
-        overlayView.update(task: currentTask, mode: mode.rawValue, time: time, isRunning: isRunning,
-                           isInProgress: isRunning || remainingSeconds != fullLength, isAlarmRinging: isAlarmRinging)
+        let remaining = clock.remainingSeconds
+        let time = String(format: "%02d:%02d", remaining / 60, remaining % 60)
+        overlayView.update(task: isBreakOver ? "Break over · \(taskName)" : currentTask, isBreak: mode == .shortBreak,
+                           time: time, isRunning: isRunning, hasStarted: clock.hasStarted, isAlarmRinging: isAlarmRinging)
         stopAlarmMenuItem.isHidden = !isAlarmRinging
+        endSessionMenuItem.title = mode == .focus ? "End Focus" : "Restart Break"
+        endSessionMenuItem.isHidden = !clock.hasStarted
+        calendarProblemMenuItem.isHidden = CalendarSync.shared.problem == nil
+        // Reminders stop while the overlay is hidden, so say so.
+        toggleOverlayMenuItem.title = !isOverlayVisible ? "Show Overlay"
+            : idleReminderEnabled ? "Hide Overlay and Pause Reminders" : "Hide Overlay"
         statusItem.button?.title = isAlarmRinging ? "🔔 \(time)" : "🍅 \(time)"
         ObsExport.shared.write(obsSnapshot(time: time))
         if isOverlayVisible {
@@ -382,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func obsSnapshot(time: String) -> ObsExport.Snapshot {
         let task = hasCurrentTask ? currentTask : ""
         let state: String
-        if isAlarmRinging {
+        if isBreakOver {
             state = "Break over"
         } else if mode == .shortBreak {
             state = isRunning ? "Break" : "Break (paused)"
@@ -402,30 +489,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlayView.editTask()
     }
 
-    /// Sets the length of whichever session the overlay is showing, without restarting it.
+    /// Before a session starts this sets its usual length; once it's going, only the time left.
     private func setLength(minutes: Int) {
-        let isFocus = mode == .focus
-        if isAlarmRinging { stopAlarm() }
-
-        // Keep the session going: time already spent counts toward the new length.
-        let elapsed = (isFocus ? focusSeconds : breakSeconds) - remainingSeconds
-        Prefs.set(minutes, for: isFocus ? PrefKey.focusMinutes : PrefKey.breakMinutes)
-        remainingSeconds = max(1, (isFocus ? focusSeconds : breakSeconds) - elapsed)
+        let minutes = min(minutes, mode == .focus ? 180 : 60)
+        if clock.hasStarted {
+            clock.setRemaining(minutes: minutes)
+        } else {
+            Prefs.set(minutes, for: mode == .focus ? PrefKey.focusMinutes : PrefKey.breakMinutes)
+            refreshUnstartedSession()
+        }
         updateUI()
     }
 
     /// Stops the ringing without starting the next focus; the overlay stays on Start.
     @objc private func stopAlarmFromUser() {
-        if isAlarmRinging { stopAlarm() }
+        isBreakOver = false
+        stopAlarm()
     }
 
     @objc private func toggleStartPause() {
-        if isAlarmRinging {
-            stopAlarm()
-        }
+        if isAlarmRinging { stopAlarm() }
 
         if isRunning {
-            isRunning = false
+            clock.pause()
             stopTicker()
             resetIdleReminderCountdown()
             updateUI()
@@ -435,60 +521,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startCurrentTimer() {
-        if !hasCurrentTask {
+        guard hasCurrentTask else {
             if !isOverlayVisible { showOverlay() }
             overlayView.editTask { [weak self] in self?.startCurrentTimer() }
             return
         }
-        if remainingSeconds <= 0 {
-            remainingSeconds = mode == .focus ? focusSeconds : breakSeconds
-        }
-        if mode == .focus, focusStartedAt == nil {
-            focusStartedAt = Date()
-        }
-        isRunning = true
-        pauseIdleReminderCountdown()
-        startTickerIfNeeded()
-        updateUI()
+        startClock()
     }
 
-    @objc private func resetFocus() {
-        if isAlarmRinging { stopAlarm() }
+    /// Ends a focus, once you've said why, or puts a break back to its full length.
+    @objc private func endSession() {
         guard confirmEndingFocusEarly() else { return }
-        mode = .focus
-        remainingSeconds = focusSeconds
-        isRunning = false
-        stopTicker()
-        resetIdleReminderCountdown()
-        updateUI()
-    }
-
-    /// Puts the current focus or break back to its full length, paused.
-    private func resetCurrentSession() {
-        if mode == .focus, !confirmEndingFocusEarly() { return }
-        isRunning = false
-        stopTicker()
-        remainingSeconds = mode == .focus ? focusSeconds : breakSeconds
-        if mode == .focus { focusStartedAt = nil }
-        resetIdleReminderCountdown()
-        updateUI()
+        ready(mode)
     }
 
     private func skipBreak() {
-        guard mode == .shortBreak else { return }
-        if isAlarmRinging { stopAlarm() }
-        isRunning = false
-        stopTicker()
-        mode = .focus
-        remainingSeconds = focusSeconds
-        focusStartedAt = nil
+        ready(.focus)
         startCurrentTimer()
     }
 
     @objc private func startBreakFromMenu() {
         if isAlarmRinging { stopAlarm() }
         guard confirmEndingFocusEarly() else { return }
-        startBreak()
+        begin(.shortBreak)
     }
 
     @objc private func toggleOverlay() {
@@ -501,17 +556,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showOverlay() {
         isOverlayVisible = true
-        toggleOverlayMenuItem?.title = "Hide Overlay"
         positionOverlay()
-        panel.orderFrontRegardless()
         resetIdleReminderCountdown()
+        updateUI()
     }
 
     private func hideOverlay() {
         isOverlayVisible = false
-        toggleOverlayMenuItem?.title = "Show Overlay"
         panel.orderOut(nil)
         pauseIdleReminderCountdown()
+        updateUI()
     }
 
     @objc private func showJournal() {
@@ -542,6 +596,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // Clicking elsewhere saves, like any inline edit.
+    override func resignKey() {
+        super.resignKey()
+        (contentView as? OverlayView)?.finishEditing()
+    }
 }
 
 final class PillButton: NSButton {
@@ -608,6 +668,15 @@ final class DraggableLabel: NSTextField {
         pendingMouseDown = nil
         onClick?()
     }
+
+    // To VoiceOver, a label you can click is a button.
+    override func accessibilityRole() -> NSAccessibility.Role? { onClick == nil ? super.accessibilityRole() : .button }
+    override func accessibilityLabel() -> String? { onClick == nil ? super.accessibilityLabel() : stringValue }
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        onClick()
+        return true
+    }
 }
 
 final class OverlayView: NSView, NSTextFieldDelegate {
@@ -628,12 +697,15 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     private let modeLabel = DraggableLabel(labelWithString: "")
     private let toggleButton = PillButton(title: "Start", target: nil, action: nil)
     private let skipButton = PillButton(title: "Skip", target: nil, action: nil)
-    private let stopButton = PillButton(title: "Stop", target: nil, action: nil)
+    private let stopButton = PillButton(title: "Stop Alarm", target: nil, action: nil)
+    private static let endFocusImage = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "End focus")!
+    private static let restartBreakImage = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Restart break")!
     private let resetButton = NSButton(
-        image: NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Reset")!,
-        target: nil, action: nil
+        image: endFocusImage, target: nil, action: nil
     )
 
+    /// What pressing Return does after the task is saved.
+    private var afterTaskReturn: (() -> Void)?
     /// The label currently swapped out for its edit field, and what to do with the result.
     private var activeEdit: (label: NSTextField, field: NSTextField, commit: (String) -> Void)?
 
@@ -658,6 +730,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         taskLabel.textColor = NSColor.white.withAlphaComponent(0.6)
         taskLabel.lineBreakMode = .byTruncatingTail
         taskLabel.maximumNumberOfLines = 1
+        // A long task is cut off; it must never widen the overlay.
+        taskLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         taskLabel.onClick = { [weak self] in self?.editTask() }
 
         timerLabel.font = .monospacedDigitSystemFont(ofSize: 32, weight: .medium)
@@ -667,9 +741,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         configureEditField(taskField, like: taskLabel)
         taskField.placeholderAttributedString = NSAttributedString(
             string: "What are you working on?",
-            attributes: [.foregroundColor: NSColor.white.withAlphaComponent(0.35), .font: taskLabel.font!]
+            attributes: [.foregroundColor: NSColor.white.withAlphaComponent(0.6), .font: taskLabel.font!]
         )
         configureEditField(minutesField, like: timerLabel)
+        taskField.setAccessibilityLabel("Task")
+        minutesField.setAccessibilityLabel("Minutes")
         minutesField.widthAnchor.constraint(equalToConstant: 96).isActive = true
 
         modeLabel.font = .systemFont(ofSize: 12, weight: .medium)
@@ -693,7 +769,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         resetButton.symbolConfiguration = .init(pointSize: 13, weight: .semibold)
         resetButton.target = self
         resetButton.action = #selector(reset)
-        resetButton.toolTip = "Reset"
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -740,37 +815,49 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         field.translatesAutoresizingMaskIntoConstraints = false
     }
 
-    func update(task: String, mode: String, time: String, isRunning: Bool, isInProgress: Bool, isAlarmRinging: Bool) {
+    func update(task: String, isBreak: Bool, time: String, isRunning: Bool, hasStarted: Bool, isAlarmRinging: Bool) {
         taskLabel.stringValue = task
-        modeLabel.stringValue = mode == "Focus" ? "" : mode
-        modeLabel.isHidden = modeLabel.stringValue.isEmpty
-        skipButton.isHidden = mode == "Focus"
-        resetButton.isHidden = !isInProgress
+        modeLabel.stringValue = isBreak ? "Break" : ""
+        modeLabel.isHidden = !isBreak
+        skipButton.isHidden = !isBreak
+        resetButton.isHidden = !hasStarted
+        resetButton.image = isBreak ? Self.restartBreakImage : Self.endFocusImage
+        resetButton.toolTip = isBreak ? "Restart break" : "End focus"
         stopButton.isHidden = !isAlarmRinging
         toggleButton.title = isRunning ? "Pause" : "Start"
         timerLabel.stringValue = time
     }
 
-    /// Puts the task into edit mode; `then` runs after a non-empty task is saved.
+    /// Puts the task into edit mode; `then` runs if you press Return on a non-empty task.
     func editTask(then: (() -> Void)? = nil) {
+        finishEditing()
         beginEditing(taskLabel, taskField, text: currentTask?() ?? "") { [weak self] text in
-            let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !task.isEmpty else { return }
-            self?.onSetTask?(task)
-            then?()
+            let task = text.collapsed
+            if !task.isEmpty { self?.onSetTask?(task) }
         }
+        afterTaskReturn = then
     }
 
     private func timeClicked() {
+        finishEditing()
         guard let minutes = currentMinutes?() else { return }
         beginEditing(timerLabel, minutesField, text: String(minutes)) { [weak self] text in
-            guard let minutes = Int(text.filter(\.isNumber)), minutes > 0 else { return }
-            self?.onSetMinutes?(min(minutes, 600))
+            // "30" and "30:00" both mean 30 minutes.
+            let typed = text.collapsed.split(separator: ":", omittingEmptySubsequences: false)[0]
+            guard let minutes = Int(typed), minutes > 0 else { return NSSound.beep() }
+            self?.onSetMinutes?(minutes)
         }
     }
 
+    /// Saves whatever is being edited.
+    func finishEditing() { endEditing(save: true) }
+
+    /// A length typed for a session that has just ended doesn't belong to the next one.
+    func discardTimeEdit() {
+        if activeEdit?.field === minutesField { endEditing(save: false) }
+    }
+
     private func beginEditing(_ label: NSTextField, _ field: NSTextField, text: String, commit: @escaping (String) -> Void) {
-        endEditing(save: true)
         activeEdit = (label, field, commit)
         field.stringValue = text
         label.isHidden = true
@@ -783,13 +870,23 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     private func endEditing(save: Bool) {
         guard let edit = activeEdit else { return }
         activeEdit = nil
+        afterTaskReturn = nil
         edit.field.isHidden = true
         edit.label.isHidden = false
         window?.makeFirstResponder(nil)
+        if let window, window.isKeyWindow {
+            // Hands the keyboard back to the app you were typing in.
+            window.orderOut(nil)
+            window.orderFrontRegardless()
+        }
         if save { edit.commit(edit.field.stringValue) }
     }
 
-    @objc private func toggle() { onToggle?() }
+    @objc private func toggle() {
+        // Start works with the task you've just typed.
+        finishEditing()
+        onToggle?()
+    }
     @objc private func skipBreak() { onSkipBreak?() }
     @objc private func reset() { onReset?() }
     @objc private func stopAlarm() { onStopAlarm?() }
@@ -798,7 +895,9 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
+            let then = control === taskField ? afterTaskReturn : nil
             endEditing(save: true)
+            if !(currentTask?() ?? "").isEmpty { then?() }
             return true
         case #selector(NSResponder.cancelOperation(_:)):
             endEditing(save: false)
@@ -808,7 +907,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
     }
 
-    // Clicking elsewhere saves, like any inline edit.
     func controlTextDidEndEditing(_ obj: Notification) {
         endEditing(save: true)
     }

@@ -5,6 +5,7 @@ enum PrefKey {
     static let currentTask = "currentTask"
     static let focusMinutes = "focusMinutes"
     static let breakMinutes = "breakMinutes"
+    static let idleReminderEnabled = "idleReminderEnabled"
     static let idleReminderMinutes = "idleReminderMinutes"
     static let calendarSyncEnabled = "calendarSyncEnabled"
     static let calendarID = "calendarSyncCalendarID"
@@ -19,6 +20,9 @@ enum Prefs {
     static var breakMinutes: Int { positive(PrefKey.breakMinutes, fallback: 5) }
     static var idleReminderMinutes: Int { positive(PrefKey.idleReminderMinutes, fallback: 5) }
 
+    /// On unless it has been turned off in Settings.
+    static var idleReminderEnabled: Bool { defaults.object(forKey: PrefKey.idleReminderEnabled) as? Bool ?? true }
+
     static func set(_ value: Int, for key: String) {
         defaults.set(max(1, value), forKey: key)
     }
@@ -27,4 +31,9 @@ enum Prefs {
         let saved = defaults.integer(forKey: key)
         return saved > 0 ? saved : fallback
     }
+}
+
+extension String {
+    /// The text on one line, without stray or repeated whitespace.
+    var collapsed: String { split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 }

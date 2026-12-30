@@ -3,7 +3,10 @@ import AppKit
 /// Optional OBS integration: keeps plain-text files up to date so an OBS
 /// "Text (FreeType 2)" source with "Read from file" can show the live pomodoro.
 /// OBS re-reads the file whenever it changes; no plugin needed.
-final class ObsExport {
+///
+/// The files live in the Movies folder because macOS asks before letting OBS read
+/// another app's sandbox container, and asks again every time OBS is reopened.
+final class ObsExport: ObservableObject {
     static let shared = ObsExport()
 
     struct Snapshot: Equatable {
@@ -13,10 +16,12 @@ final class ObsExport {
         var status: String
     }
 
-    let folderURL: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Pomodoro Overlay/OBS", isDirectory: true)
-    }()
+    let folderURL = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
+        .resolvingSymlinksInPath()
+        .appendingPathComponent("Pomodoro Overlay", isDirectory: true)
+
+    /// Why the files aren't being updated, shown in Settings.
+    @Published private(set) var problem: String?
 
     private var lastWritten: [String: String] = [:]
 
@@ -24,28 +29,32 @@ final class ObsExport {
 
     func write(_ snapshot: Snapshot) {
         guard isEnabled else { return }
-        write("task.txt", snapshot.task)
-        write("time.txt", snapshot.time)
-        write("mode.txt", snapshot.mode)
-        write("status.txt", snapshot.status)
+        write(["task.txt": snapshot.task, "time.txt": snapshot.time,
+               "mode.txt": snapshot.mode, "status.txt": snapshot.status])
     }
 
     /// Blanks the files so a stream never shows a stale timer after quitting or turning this off.
     func clear() {
-        for name in ["task.txt", "time.txt", "mode.txt", "status.txt"] { write(name, "", force: true) }
+        write(["task.txt": "", "time.txt": "", "mode.txt": "", "status.txt": ""])
     }
 
     func revealInFinder() {
-        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([folderURL.appendingPathComponent("status.txt")])
     }
 
-    private func write(_ name: String, _ text: String, force: Bool = false) {
-        // Only touch the file when the text changes, so OBS reloads at most once a second.
-        guard force || lastWritten[name] != text else { return }
-        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
-        let url = folderURL.appendingPathComponent(name)
-        guard (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
-        lastWritten[name] = text
+    private func write(_ files: [String: String]) {
+        // Only touch a file when its text changes, so OBS reloads at most once a second.
+        let changed = files.filter { lastWritten[$0.key] != $0.value }
+        guard !changed.isEmpty else { return }
+        do {
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            for (name, text) in changed {
+                try text.write(to: folderURL.appendingPathComponent(name), atomically: true, encoding: .utf8)
+                lastWritten[name] = text
+            }
+            if problem != nil { problem = nil }
+        } catch {
+            problem = "Couldn’t update the OBS files: \(error.localizedDescription)"
+        }
     }
 }
